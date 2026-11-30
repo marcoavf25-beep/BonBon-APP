@@ -3538,8 +3538,7 @@ function sinTienda(nombre) {
 // ============================================================
 // PANTALLA 12 - INVENTARIO (cambiar el stock del refri sin abrir el Sheet)
 //  Cuenta igual que si lo cambiaras en la pestaña "Inventario":
-//  subir = lo que metiste al refri · bajar = vendido (salvo corregir algo
-//  que subiste hace menos de 10 min).
+//  subir = lo que metiste al refri · bajar = corregir un error (no es venta).
 //  Se manda la diferencia: si se vende algo mientras editas, no se pierde.
 // ============================================================
 
@@ -3711,7 +3710,7 @@ function pantallaInventario() {
   textAlign(LEFT, TOP);
   text("Usa − y + o toca el número para escribirlo. " +
        "Subir el número = lo que metiste al refri (cuenta en Venta del día). " +
-       "Bajarlo = cuenta como vendido, salvo que corrijas algo que subiste hace menos de 10 minutos. " +
+       "Bajarlo = corregir un error (no cuenta como vendido). " +
        "Si se echó a perder o lo regalaste, usa Merma y cortesías.", 40, y, 620, 160);
   textAlign(LEFT, CENTER);
   altoContenido = y + 170;
@@ -5925,11 +5924,18 @@ function entrarModo(modo) {
 }
 
 // Botones de dueño: primero Face ID (si esta activado), si no, el PIN
+// Despues de entrar con Face ID o PIN, no se vuelve a pedir durante 10 minutos
+// (solo en memoria: si cierras la app, se pide otra vez)
+const DUENO_MINUTOS = 10;
+let duenoHasta = 0;
+function marcarDueno() { duenoHasta = Date.now() + DUENO_MINUTOS * 60000; }
+
 function entrarDueno(modo) {
+  if (Date.now() < duenoHasta) { entrarModo(modo); return; }
   if (faceIdGuardado() && navigator.credentials && !face.verificando) {
     face.verificando = true;
     pedirFaceId()
-      .then(() => { face.verificando = false; entrarModo(modo); })
+      .then(() => { face.verificando = false; marcarDueno(); entrarModo(modo); })
       .catch(() => { face.verificando = false; abrirPin(modo); pinError = "Usa tu PIN (Face ID no se completó)"; });
     return;
   }
@@ -5943,6 +5949,7 @@ function verificarPinDueno() {
   if (ok) {
     pinDueno = null;
     if (pinModo === "reinicio") { reiniciarVendido(); return; }
+    marcarDueno();
     // PIN correcto y marcaste "Usar Face ID": se guarda la llave de acceso (en este mismo toque)
     if (face.activar && face.disponible && !faceIdGuardado()) {
       const modo = pinModo;

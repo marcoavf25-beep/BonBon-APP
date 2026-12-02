@@ -469,6 +469,7 @@ function draw() {
   else if (pantalla === 15) pantallaHistorialVenta();
   else if (pantalla === 16) pantallaAparte();
   else if (pantalla === 17) pantallaCostos();
+  else if (pantalla === 18) pantallaOrdenes();
   else                     pantallaMerma();
 
   // Las ventanas de abajo se pegan al borde de lo que se ve
@@ -4229,7 +4230,7 @@ async function cargarHistorialVenta() {
   try {
     const j = await llamarMP({ accion: "historial" });
     if (j.ok) {
-      hventa.datos = { dias: j.dias || [], hora: horaTexto(new Date()) };
+      hventa.datos = { dias: j.dias || [], ordenes: j.ordenes || null, hora: horaTexto(new Date()) };
       hventa.estado = "ok"; hventa.msg = "";
       if (hventa.sel >= hventa.datos.dias.length) hventa.sel = 0;
       try { localStorage.setItem("bonbon_hist", JSON.stringify(hventa.datos)); } catch (e) {}
@@ -4237,7 +4238,7 @@ async function cargarHistorialVenta() {
       if (j.error === "PIN") borrarPin();
       hventa.estado = "error";
       hventa.msg = j.error === "PIN" ? "PIN de registro incorrecto. Toca para reintentar."
-                                   : "El Sheet respondió con error (¿ya implementaste la versión 24?)";
+                                   : "El Sheet respondió con error (¿ya implementaste la versión 25?)";
     }
   } catch (e) {
     hventa.estado = "error";
@@ -4268,7 +4269,7 @@ async function marcarVendiYo() {
   try {
     const j = await llamarMP({ accion: "vendiyo", fecha: d.f, valor: !d.vendiYo });
     if (j.ok && j.dias) {
-      hventa.datos = { dias: j.dias, hora: horaTexto(new Date()) };
+      hventa.datos = { dias: j.dias, ordenes: j.ordenes || null, hora: horaTexto(new Date()) };
       const k = j.dias.findIndex(x => x.f === d.f);
       hventa.sel = k >= 0 ? k : 0;
       hventa.estado = "ok"; hventa.msg = "";
@@ -4283,7 +4284,7 @@ async function marcarVendiYo() {
       if (j.error === "PIN") borrarPin();
       hventa.estado = "error";
       hventa.msg = j.error === "PIN" ? "PIN de registro incorrecto. Toca para reintentar."
-                                   : "No se guardó (¿ya implementaste la versión 24?)";
+                                   : "No se guardó (¿ya implementaste la versión 25?)";
     }
   } catch (e) {
     hventa.estado = "error";
@@ -4321,6 +4322,7 @@ function pantallaHistorialVenta() {
       text("Todavía no hay cierres registrados en el Sheet", 350, 235);
       textAlign(LEFT, CENTER);
     }
+    botonOrdenes();
     altoContenido = 400;
     return;
   }
@@ -4354,6 +4356,8 @@ function pantallaHistorialVenta() {
   textSize(21);
   if (d.registrado) text("Cierre registrado el " + d.registrado, 40, 328);
   else if (d.cierre === false) { fill(rojo); text("Tu empleado no registró cierre este día", 40, 328); }
+
+  botonOrdenes();
 
   // ---------- El mismo Resumen del cierre (lo de tu empleado) ----------
   let y;
@@ -4534,8 +4538,207 @@ function filaHist(etq, valor, y, col, negrita) {
 function pressHistorialVenta(mx, my) {
   if (botonAtras.isOver(mx, my)) { irAHerramientas(); return; }
   if (enRect(mx, my, { x: 150, y: 105, w: 520, h: 46 })) { cargarHistorialVenta(); return; }
+  if (enRect(mx, my, BOTON_ORDENES)) { irAOrdenes(); return; }
   for (const z of histZonas) if (enRect(mx, my, z)) { if (!hventa.marcando) hventa.sel = z.k; return; }
   if (hventa.boton && enRect(mx, my, hventa.boton)) marcarVendiYo();
+}
+
+// ============================================================
+// PANTALLA 18 - ORDENES (boton dentro de Historial de Venta)
+//  Todas las ordenes de los ultimos 5 dias, leidas del Sheet. Solo se consultan.
+// ============================================================
+
+const BOTON_ORDENES = { x: 460, y: 266, w: 210, h: 76 };
+const COLOR_ORDENES = '#2E86C1';
+let ordv = { dia: null, pagina: 0, zonas: [], botones: {} };
+
+function botonOrdenes() { botonInterno(BOTON_ORDENES, ["Órdenes"], COLOR_ORDENES); }
+
+// Abre en el mismo dia que se estaba viendo en el historial
+function irAOrdenes() {
+  const dias = (hventa.datos && hventa.datos.dias) || [];
+  const d = dias[Math.min(hventa.sel, dias.length - 1)];
+  ordv.dia = d ? d.f : null;
+  ordv.pagina = 0;
+  pantalla = 18;
+  if (!hventa.datos || !hventa.datos.ordenes) cargarHistorialVenta();
+}
+
+// "Fresas Grandes (Nuez, Oreo), 2 × Flan Napolitano" -> un renglon por producto
+function lineasDeDetalle(t) {
+  return String(t || "").split(/, (?![^(]*\))/).filter(x => x).map(x => {
+    const m = x.match(/^(.*?) \(([^)]*)\)$/);
+    return m ? { nombre: m[1], sub: m[2] } : { nombre: x, sub: "" };
+  });
+}
+
+// La hora puede venir del Sheet como "3:05 pm" o "15:05:00"
+function horaOrden(t) {
+  const m = String(t || "").match(/(\d{1,2}):(\d{2})/);
+  if (!m) return String(t || "");
+  if (/[ap]\.?\s?m/i.test(t)) return m[1] + ":" + m[2] + (/p\.?\s?m/i.test(t) ? " pm" : " am");
+  return horaTexto(new Date(2000, 0, 1, Number(m[1]), Number(m[2])));
+}
+
+function pantallaOrdenes() {
+  const datos = hventa.datos;
+  let sub, colSub;
+  if (hventa.estado === "cargando") sub = datos ? "Actualizando…" : "Consultando el Sheet…";
+  else if (hventa.estado === "error") { sub = hventa.msg; colSub = rojo; }
+  else if (datos) sub = "Actualizado " + datos.hora + " · toca para actualizar";
+  else sub = "Toca para actualizar";
+  encabezado("Órdenes", sub, colSub);
+
+  ordv.zonas = [];
+  ordv.botones = {};
+  const dias = (datos && datos.ordenes) || [];
+  if (!dias.length) {
+    tarjeta(30, 165, 640, 140);
+    fill(textoSecundario);
+    textAlign(CENTER, CENTER);
+    textSize(24);
+    text(hventa.estado === "cargando" ? "Buscando las órdenes…"
+       : hventa.estado === "error" ? "No se pudieron traer las órdenes"
+       : datos && !datos.ordenes ? "Falta implementar la versión 25 del Apps Script"
+       : "Todavía no hay órdenes en el Sheet", 350, 235);
+    textAlign(LEFT, CENTER);
+    altoContenido = 400;
+    return;
+  }
+
+  // ---------- Pestañas: un boton por dia ----------
+  let sel = dias.findIndex(d => d.f === ordv.dia);
+  if (sel < 0) sel = 0;
+  const w = (640 - (dias.length - 1) * 10) / dias.length;
+  dias.forEach((d, k) => {
+    const b = { x: 30 + k * (w + 10), y: 165, w: w, h: 84, f: d.f };
+    ordv.zonas.push(b);
+    noStroke();
+    fill(k === sel ? color(COLOR_ORDENES) : blanco);
+    rect(b.x, b.y, b.w, b.h, 22);
+    fill(k === sel ? blanco : texto);
+    textAlign(CENTER, CENTER);
+    textStyle(k === sel ? BOLD : NORMAL);
+    const fd = fechaDesdeIso(d.f), et = etiquetaDia(d.f);
+    textSize(25);
+    text(et === "Hoy" || et === "Ayer" ? et : DIAS[fd.getDay()], b.x + b.w / 2, b.y + 30);
+    textSize(21);
+    text(fd.getDate() + " " + MESES[fd.getMonth()], b.x + b.w / 2, b.y + 59);
+    textStyle(NORMAL);
+  });
+  textAlign(LEFT, CENTER);
+
+  // ---------- Resumen del dia (sin contar las canceladas) ----------
+  const lista = dias[sel].lista || [];
+  const buenas = lista.filter(o => o.e === "Aplicada");
+  let venta = 0;
+  for (const o of buenas) venta += Number(o.t) || 0;
+  tarjeta(30, 271, 640, 130);
+  [["ÓRDENES", String(buenas.length)],
+   ["VENDIDO", "$" + formato(venta)],
+   ["CANCELADAS", String(lista.length - buenas.length)]].forEach(([etq, val], i) => {
+    const x = 60 + i * 205;
+    fill(textoSecundario);
+    textSize(19);
+    text(etq, x, 311);
+    fill(texto);
+    textStyle(BOLD);
+    textSize(32);
+    text(val, x, 356);
+    textStyle(NORMAL);
+  });
+
+  let y = 423;
+  const paginas = Math.max(1, Math.ceil(lista.length / HIST_POR_PAGINA));
+  ordv.pagina = Math.min(ordv.pagina, paginas - 1);
+  const desde = ordv.pagina * HIST_POR_PAGINA;
+  for (const o of lista.slice(desde, desde + HIST_POR_PAGINA)) y = tarjetaOrdenSheet(o, y) + 16;
+
+  if (paginas > 1) {
+    fill(textoSecundario);
+    textAlign(CENTER, CENTER);
+    textSize(22);
+    text("Página " + (ordv.pagina + 1) + " de " + paginas, 350, y + 40);
+    textAlign(LEFT, CENTER);
+    if (ordv.pagina > 0) {
+      ordv.botones.ant = { x: 30, y: y + 8, w: 190, h: 64 };
+      botonChico(ordv.botones.ant, "‹ Recientes");
+    }
+    if (ordv.pagina < paginas - 1) {
+      ordv.botones.sig = { x: 480, y: y + 8, w: 190, h: 64 };
+      botonChico(ordv.botones.sig, "Anteriores ›");
+    }
+    y += 90;
+  }
+  altoContenido = y + 40;
+}
+
+function tarjetaOrdenSheet(o, y) {
+  const cancelada = o.e !== "Aplicada";
+  textSize(20);
+  textStyle(NORMAL);
+  const filas = lineasDeDetalle(o.d).map(l => ({ nombre: l.nombre, det: l.sub ? partirTexto(l.sub, 540) : [] }));
+  let alto = 90 + (cancelada ? 34 : 0);
+  for (const f of filas) alto += 40 + f.det.length * 28;
+
+  noStroke();
+  fill(0, 12);
+  rect(30, y + 4, 640, alto, 22);
+  fill(blanco);
+  rect(30, y, 640, alto, 22);
+
+  // Encabezado: numero, hora, pago y total
+  fill(cancelada ? textoSecundario : texto);
+  textAlign(LEFT, CENTER);
+  textStyle(BOLD);
+  textSize(27);
+  const titulo = "Orden #" + o.n;
+  text(titulo, 60, y + 40);
+  const w = textWidth(titulo);
+  textAlign(RIGHT, CENTER);
+  textSize(28);
+  const total = "$" + formato(Number(o.t) || 0);
+  text(total, 640, y + 40);
+  const wt = textWidth(total);
+  textStyle(NORMAL);
+  textAlign(LEFT, CENTER);
+  fill(textoSecundario);
+  textSize(21);
+  const pago = o.p === "Tarjeta (terminal)" ? "Tarjeta ✓" : o.p;
+  text(recortar("  ·  " + horaOrden(o.h) + (pago ? " · " + pago : ""), 580 - w - wt - 12), 60 + w, y + 41);
+
+  stroke(borde); strokeWeight(1.5); line(60, y + 68, 640, y + 68); noStroke();
+
+  let yy = y + 96;
+  if (cancelada) {
+    fill(rojo);
+    textStyle(BOLD);
+    textSize(21);
+    text(o.e || "Cancelada", 60, yy);
+    textStyle(NORMAL);
+    yy += 34;
+  }
+  for (const f of filas) {
+    fill(cancelada ? color(borde) : color(COLOR_ORDENES));
+    ellipse(70, yy, 13, 13);
+    fill(cancelada ? textoSecundario : texto);
+    textSize(24);
+    text(recortar(f.nombre, 540), 88, yy);
+    fill(textoSecundario);
+    textSize(20);
+    f.det.forEach((d, k) => text(d, 88, yy + 30 + k * 28));
+    yy += 40 + f.det.length * 28;
+  }
+  return y + alto;
+}
+
+function pressOrdenes(mx, my) {
+  if (botonAtras.isOver(mx, my)) { pantalla = 15; return; }
+  if (enRect(mx, my, { x: 150, y: 105, w: 520, h: 46 })) { cargarHistorialVenta(); return; }
+  const b = ordv.botones;
+  if (b.ant && enRect(mx, my, b.ant)) { ordv.pagina--; window.scrollTo(0, 0); return; }
+  if (b.sig && enRect(mx, my, b.sig)) { ordv.pagina++; window.scrollTo(0, 0); return; }
+  for (const z of ordv.zonas) if (enRect(mx, my, z)) { ordv.dia = z.f; ordv.pagina = 0; return; }
 }
 
 // ============================================================
@@ -6726,6 +6929,7 @@ function handlePress(mxRaw, myRaw) {
   else if (pantalla === 15)   { pressHistorialVenta(mx, my); }
   else if (pantalla === 16)   { pressAparte(mx, my); }
   else if (pantalla === 17)   { pressCostos(mx, my); }
+  else if (pantalla === 18)   { pressOrdenes(mx, my); }
   else                        { pressMerma(mx, my); }
 }
 

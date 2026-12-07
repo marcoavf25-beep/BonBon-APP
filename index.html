@@ -61,6 +61,7 @@
   }
   #reiniciar:active { background: rgba(255,255,255,.25); }
   #barra .com .val { color: #8FD4A8; }
+  body.oscuro #barra .caja { background: #323946; box-shadow: 0 3px 14px rgba(0,0,0,.35); }
 
   #sondeo {
     position: fixed; top: 0; left: 0; width: 0; height: 0; visibility: hidden;
@@ -117,6 +118,159 @@ const VERDE_OPERATIVA = '#2F7A4D';   // valor de la utilidad operativa cuando es
 
 // ---------- COLORES ----------
 let fondo, blanco, texto, textoSecundario, verde, verdeHover, borde, rojo, rojoHover;
+
+// ---------- MODO OSCURO ----------
+// La app se dibuja con sus colores de siempre; en modo oscuro cada color se traduce
+// justo al pintarlo: fondos claros -> pizarra oscura (nunca negro), textos oscuros -> claros,
+// los colores de los botones se quedan igual. Las fotos no se tocan.
+const OSCURO_KEY = "bonbon_oscuro";
+let oscuro = false;
+try { oscuro = localStorage.getItem(OSCURO_KEY) === "1"; } catch (e) {}
+let oscuroCrudo = false;            // true = pintar sin traducir (el interruptor)
+const OSC_ZONA = { x: 566, y: 38, w: 104, h: 56 };
+const oscCache = new Map();
+
+function rgbAHsl(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2;
+  let h = 0, s = 0;
+  if (mx !== mn) {
+    const d = mx - mn;
+    s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+    h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    h *= 60;
+  }
+  return [h, s, l];
+}
+function hslACss(h, s, l, a) {
+  const f = n => {
+    const k = (n + h / 30) % 12, q = s * Math.min(l, 1 - l);
+    return Math.round(255 * (l - q * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
+  };
+  return "rgba(" + f(0) + "," + f(8) + "," + f(4) + "," + a + ")";
+}
+const PIZARRA_H = 222, PIZARRA_S = 0.16;     // tono de los grises en modo oscuro
+
+// tipo: "forma" (rectangulos, circulos, fondo), "texto" o "linea"
+function colorOscuro(tipo, estilo) {
+  if (typeof estilo !== "string") return estilo;
+  const llave = tipo + estilo;
+  let out = oscCache.get(llave);
+  if (out !== undefined) return out;
+  out = estilo;
+  let m = estilo.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i), r, g, b, a = 1;
+  if (m) { r = parseInt(m[1], 16); g = parseInt(m[2], 16); b = parseInt(m[3], 16); }
+  else if ((m = estilo.match(/^rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)$/))) {
+    r = +m[1]; g = +m[2]; b = +m[3]; a = m[4] === undefined ? 1 : +m[4];
+  }
+  if (r !== undefined) {
+    const [h, sa, l] = rgbAHsl(r, g, b);
+    const neutro = sa < 0.14 || Math.max(r, g, b) - Math.min(r, g, b) < 18;
+    const negro = r < 12 && g < 12 && b < 12;
+    if (tipo === "texto") {
+      if (r === 74 && g === 59 && b === 0) {}                                   // texto sobre amarillo
+      else if (l >= 0.9) {}                                                     // blanco sobre botones
+      else if (neutro) out = hslACss(PIZARRA_H, 0.12, l < 0.6 ? 0.93 - l * 0.6 : 0.44, a);
+      else if (l < 0.55) out = hslACss(h, Math.min(sa, 0.75), Math.max(l, 0.76 - l * 0.35), a);
+    } else if (tipo === "linea") {
+      if (negro) {}
+      else if (neutro && l >= 0.7) out = hslACss(PIZARRA_H, PIZARRA_S, 0.26, a);
+      else if (neutro && l < 0.35) out = hslACss(PIZARRA_H, 0.1, 0.75, a);
+      else if (!neutro && l >= 0.8) out = hslACss(h, Math.min(0.4, sa * 0.5), 0.26, a);
+    } else {
+      if (negro) {}                                                             // sombras y velos
+      else if (neutro && l >= 0.93) {
+        if (a >= 0.9) out = hslACss(PIZARRA_H, PIZARRA_S, Math.max(0.085, Math.min(0.175, 0.115 + (l - 0.955) * 1.3)), a);
+      }
+      else if (neutro && l >= 0.75) out = hslACss(PIZARRA_H, PIZARRA_S, 0.25, a);
+      else if (neutro && l >= 0.55) out = hslACss(PIZARRA_H, 0.1, 0.42, a);
+      else if (neutro && l < 0.3)   out = hslACss(PIZARRA_H, PIZARRA_S, 0.29, a);
+      else if (!neutro && l >= 0.8) out = hslACss(h, Math.min(0.34, sa * 0.4), 0.19 + (1 - l) * 0.35, a);
+    }
+  }
+  oscCache.set(llave, out);
+  return out;
+}
+
+// Se envuelven las funciones de pintar del lienzo (una sola vez)
+function instalarOscuro() {
+  const P = CanvasRenderingContext2D.prototype;
+  if (P.__bonbon) return;
+  P.__bonbon = true;
+  const envolver = (metodo, prop, tipo) => {
+    const orig = P[metodo];
+    P[metodo] = function () {
+      if (!oscuro || oscuroCrudo || this.canvas !== lienzo) return orig.apply(this, arguments);
+      const antes = this[prop];
+      const nuevo = colorOscuro(tipo, antes);
+      if (nuevo === antes) return orig.apply(this, arguments);
+      this[prop] = nuevo;
+      const res = orig.apply(this, arguments);
+      this[prop] = antes;
+      return res;
+    };
+  };
+  envolver("fill", "fillStyle", "forma");
+  envolver("fillRect", "fillStyle", "forma");
+  envolver("fillText", "fillStyle", "texto");
+  envolver("stroke", "strokeStyle", "linea");
+  envolver("strokeRect", "strokeStyle", "linea");
+  envolver("strokeText", "strokeStyle", "texto");
+}
+
+// Lo que esta fuera del lienzo (barra de comision, fondo de la pagina)
+function aplicarOscuro() {
+  const f = oscuro ? colorOscuro("forma", "#f5f6f4") : "#F5F6F4";
+  document.documentElement.style.background = f;
+  document.body.style.background = f;
+  document.body.classList.toggle("oscuro", oscuro);
+  const tapa = document.getElementById("tapa");
+  if (tapa) tapa.style.background = f;
+  const barra = document.getElementById("barra");
+  if (barra) {
+    const m = f.match(/[\d.]+/g) || [245, 246, 244];
+    barra.style.background = "linear-gradient(rgba(" + m[0] + "," + m[1] + "," + m[2] + ",0), " + f + " 30%)";
+  }
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", oscuro ? f : "#C20034");
+}
+
+function cambiarOscuro() {
+  oscuro = !oscuro;
+  try { localStorage.setItem(OSCURO_KEY, oscuro ? "1" : "0"); } catch (e) {}
+  aplicarOscuro();
+}
+
+// Interruptor chiquito (arriba a la derecha del inicio)
+function dibujarInterruptorOscuro() {
+  const z = OSC_ZONA;
+  const t = oscuro ? 1 : 0;
+  oscuroCrudo = true;
+  noStroke();
+  fill(oscuro ? '#6F5BA8' : '#DDE2DD');
+  rect(z.x, z.y, z.w, z.h, z.h / 2);
+  const cx = z.x + z.h / 2 + t * (z.w - z.h), cy = z.y + z.h / 2;
+  fill(0, 30);
+  ellipse(cx, cy + 2, z.h - 10, z.h - 10);
+  fill(oscuro ? '#2A2F38' : '#FFFFFF');
+  ellipse(cx, cy, z.h - 10, z.h - 10);
+  if (oscuro) {                       // luna
+    fill('#F2C230');
+    ellipse(cx, cy, 24, 24);
+    fill('#2A2F38');
+    ellipse(cx + 7, cy - 5, 20, 20);
+  } else {                            // sol
+    fill('#F2A900');
+    ellipse(cx, cy, 15, 15);
+    stroke('#F2A900'); strokeWeight(3);
+    for (let i = 0; i < 8; i++) {
+      const an = i * Math.PI / 4;
+      line(cx + Math.cos(an) * 11, cy + Math.sin(an) * 11, cx + Math.cos(an) * 15, cy + Math.sin(an) * 15);
+    }
+    noStroke();
+  }
+  oscuroCrudo = false;
+}
 
 // ---------- PANTALLAS ----------
 // 0 = inicio | 2 = resumen del cierre | 3 = punto de venta | 4 = orden final
@@ -225,6 +379,17 @@ function dibujarFoto(im, x, y, w, h) {
 // ---------- RESULTADOS ----------
 // Ultimo lugar = Fresas con Crema (solo se vende en Punto de Venta)
 const NOMBRES_RESUMEN = postres.concat(["Fresas con Crema"]);
+
+// Postres + fresas chicas y grandes por separado (siempre juntas, al final)
+function filasVendidos(vend, fc, fg) {
+  return postres.map((nm, i) => [nm, Number(vend[i]) || 0])
+                .concat([["Fresas Chicas", Number(fc) || 0], ["Fresas Grandes", Number(fg) || 0]]);
+}
+function masVendidoDe(vend, fc, fg) {
+  let mas = "-", cant = 0;
+  for (const [nm, n] of filasVendidos(vend, fc, fg)) if (n > cant) { cant = n; mas = nm; }
+  return [mas, cant];
+}
 let vendidos = new Array(N + 1).fill(0);
 let fresasChicas = 0;
 let fresasGrandes = 0;
@@ -324,6 +489,8 @@ function setup() {
   let cnv = createCanvas(BASE_W, BASE_H);
   document.getElementById('sketch-holder').appendChild(cnv.elt);
   lienzo = cnv.elt;
+  instalarOscuro();
+  aplicarOscuro();
   leerZonaSegura();
   medirEscala();
   // Nitidez suficiente sin gastar bateria de mas
@@ -412,19 +579,64 @@ function finVisible() {
 
 function prepararToques() {
   let toque = null;
+  let arrastre = null;     // deslizar a la derecha = regresar
+  const soltar = () => {
+    lienzo.style.transition = "transform .18s ease-out, opacity .18s ease-out";
+    lienzo.style.transform = "";
+    lienzo.style.opacity = "";
+  };
   lienzo.addEventListener("pointerdown", e => {
     toque = { x: e.clientX, y: e.clientY };
+    arrastre = puedeAtras() ? { x: e.clientX, y: e.clientY, activo: false, dx: 0 } : null;
   });
   lienzo.addEventListener("pointermove", e => {
     if (toque && Math.hypot(e.clientX - toque.x, e.clientY - toque.y) > 12) toque = null;
+    if (!arrastre) return;
+    const dx = e.clientX - arrastre.x, dy = e.clientY - arrastre.y;
+    if (!arrastre.activo) {
+      if (Math.abs(dy) > 24 && Math.abs(dy) > dx) { arrastre = null; return; }   // es scroll
+      if (dx > 16 && Math.abs(dy) < dx * 0.7) arrastre.activo = true;
+      else return;
+    }
+    arrastre.dx = Math.max(0, dx);
+    lienzo.style.transition = "none";
+    lienzo.style.transform = "translateX(" + Math.round(arrastre.dx * 0.55) + "px)";
+    lienzo.style.opacity = String(1 - Math.min(0.35, arrastre.dx / 700));
   });
-  lienzo.addEventListener("pointercancel", () => { toque = null; });
+  lienzo.addEventListener("pointercancel", () => {
+    toque = null;
+    if (arrastre && arrastre.activo) soltar();
+    arrastre = null;
+  });
   lienzo.addEventListener("pointerup", e => {
+    if (arrastre && arrastre.activo) {
+      const lejos = arrastre.dx > Math.min(110, window.innerWidth * 0.25);
+      arrastre = null;
+      toque = null;
+      soltar();
+      if (lejos) irAtras();
+      return;
+    }
+    arrastre = null;
     if (!toque) return;
     toque = null;
     const r = lienzo.getBoundingClientRect();
     handlePress((e.clientX - r.left) / escala, (e.clientY - r.top) / escala);
   });
+}
+
+// ¿Hay a donde regresar con el dedo? (no a media cobranza con la terminal)
+function puedeAtras() {
+  if (term) return false;
+  return !!overlayActual() || pantalla !== 0;
+}
+
+// Lo mismo que tocar ← (o tocar fuera de la ventana de abajo para cerrarla)
+function irAtras() {
+  if (!puedeAtras()) return;
+  const ov = overlayActual();
+  if (ov) { ov.press(BASE_W / 2, -100000, -100000); return; }
+  handlePress(botonAtras.x + botonAtras.w / 2, botonAtras.y + botonAtras.h / 2 + OFFSET_Y);
 }
 
 // Ventana que esta abierta encima (teclado, PIN o fresas)
@@ -527,6 +739,7 @@ function pantallaInicio() {
   botonHerr.display();
   botonPV.display();
   botonCierre.display();
+  dibujarInterruptorOscuro();
 
   altoContenido = 830;
 }
@@ -550,7 +763,7 @@ function pantallaResultados() {
 
   dibujarResumenDia({
     postres: totalPostres, masVendido: postreMasVendido, cantMayor: cantidadMayor,
-    venta: ventaTotal, vendidos: vendidos, costo: costoProduccion, comision: comisionEmpleado,
+    venta: ventaTotal, vendidos: vendidos, fc: fresasChicas, fg: fresasGrandes, costo: costoProduccion, comision: comisionEmpleado,
     gastos: totalGastos, operativa: profitLibre, sinEmpleado: profitSinEmpleado, pagos: pagosCierre, extras: extrasCierre
   }, 0);
 
@@ -612,23 +825,26 @@ function dibujarResumenDia(r, y0) {
   textSize(31);
   text("Vendidos por postre", 65, y0 + 505);
 
-  for (let i = 0; i <= N; i++) {
-    let y = y0 + 545 + i * 28;
-
+  // Fresas chicas y grandes por separado (si no hay dato, se muestran juntas como antes)
+  const conTam = r.fc !== undefined || r.fg !== undefined;
+  const filasV = conTam ? filasVendidos(r.vendidos, r.fc, r.fg)
+                        : NOMBRES_RESUMEN.map((nm, i) => [nm, r.vendidos[i]]);
+  const paso = 27;
+  filasV.forEach(([nm, n], i) => {
+    const y = y0 + 543 + i * paso;
     fill(textoSecundario);
     textSize(24);
     textAlign(LEFT, CENTER);
-    text(NOMBRES_RESUMEN[i], 65, y);
-
-    fill(r.vendidos[i] > 0 ? texto : color('#B4B9B4'));
+    text(nm, 65, y);
+    fill(n > 0 ? texto : color('#B4B9B4'));
     textSize(25);
     textAlign(RIGHT, CENTER);
-    text(r.vendidos[i], 635, y);
-  }
+    text(n, 635, y);
+  });
   // Topping Extra y Custom con lo que se cobró (el postre del Custom ya va contado arriba)
   [["Topping Extra", "topx"], ["Custom", "custom"]].forEach(([etq, k], i) => {
     const e = (r.extras || {})[k] || { n: 0, v: 0 };
-    const y = y0 + 545 + (N + 1 + i) * 28;
+    const y = y0 + 543 + (filasV.length + i) * paso;
     fill(textoSecundario);
     textSize(24);
     textAlign(LEFT, CENTER);
@@ -3288,14 +3504,15 @@ function ordenesDelDia() {
 const COLOR_HIST = '#D6337A';     // rosa: Historial de Venta (distinto a los demás botones)
 const COLOR_APARTE = '#343A40';   // gris carbón: Mi venta aparte
 const HERRAMIENTAS = [
-  ["venta",   "Venta del día",        "Lo vendido hoy y el cuadre de caja",   '#C8102E'],
-  ["inv",     "Inventario",           "Stock, producción de mañana y merma",  '#1F6F66'],
-  ["aparte",  "Mi venta aparte",      "Postres que sacas para venderlos tú",  COLOR_APARTE],
-  ["hist",    "Historial de Venta",   "Los últimos 5 cierres, día por día",   COLOR_HIST],
-  ["estad",  "Estadísticas",         "Ventas, utilidades y gráficas",        '#3D93CB'],
-  ["costos",  "Check de Costos",      "Renta, luz, gas y pago al empleado",   '#C9701A'],
-  ["recetas", "Recetas",              "Ingredientes, costos y tiendas",       '#F2C230']
+  ["venta",   "Venta del día",        "Lo vendido hoy, pagos, caja y tu venta",  '#C8102E', "Números"],
+  ["hist",    "Historial de Venta",   "Los últimos 5 cierres, día por día",   COLOR_HIST, "Números"],
+  ["estad",  "Estadísticas",         "Ventas, utilidades y gráficas",        '#3D93CB', "Números"],
+  ["costos",  "Check de Costos",      "Renta, luz, gas y pago al empleado",   '#C9701A', "Números"],
+  ["inv",     "Inventario",           "Stock, producción de mañana y merma",  '#1F6F66', "Producción"],
+  ["recetas", "Recetas",              "Ingredientes, costos y tiendas",       '#F2C230', "Producción"]
 ];
+// Mi venta aparte ahora vive dentro de Venta del día (sigue pidiendo Face ID / PIN si se abre sola)
+const NOMBRES_HERR = { aparte: "Mi venta aparte" };
 // Herramientas que ahora viven dentro de otra (Inventario o Venta del día)
 const COLOR_CAJA = '#4F765F', COLOR_PROD = '#5B3F8C', COLOR_MERMA = '#B4501A';
 let herrZonas = [];
@@ -3334,8 +3551,25 @@ function pantallaHerramientas() {
   text(faceIdGuardado() ? "Cada una pide Face ID" : "Cada una pide tu PIN de dueño o Face ID", 160, 128);
 
   herrZonas = [];
-  HERRAMIENTAS.forEach(([modo, titulo, sub, col], k) => {
-    const b = { x: 30, y: 168 + k * 156, w: 640, h: 140, modo: modo };
+  let yh = 150, grupo = "";
+  HERRAMIENTAS.forEach(([modo, titulo, sub, col, seccion]) => {
+    if (seccion !== grupo) {
+      grupo = seccion;
+      yh += 22;
+      fill(texto);
+      textAlign(LEFT, CENTER);
+      textStyle(BOLD);
+      textSize(31);
+      text(seccion, 40, yh + 24);
+      const anchoSec = textWidth(seccion);
+      textStyle(NORMAL);
+      stroke(borde); strokeWeight(2);
+      line(40 + anchoSec + 20, yh + 26, 660, yh + 26);
+      noStroke();
+      yh += 64;
+    }
+    const b = { x: 30, y: yh, w: 640, h: 140, modo: modo };
+    yh += 156;
     herrZonas.push(b);
     const oscuro = modo === "recetas";
     noStroke();
@@ -3356,7 +3590,7 @@ function pantallaHerramientas() {
     text("→", b.x + b.w - 36, b.y + b.h / 2);
   });
   textAlign(LEFT, CENTER);
-  altoContenido = 168 + HERRAMIENTAS.length * 156 + 20;
+  altoContenido = yh + 20;
 }
 
 function pressHerramientas(mx, my) {
@@ -4001,7 +4235,8 @@ function pressInventario(mx, my) {
 
 let vdia = { estado: "listo", datos: null, msg: "", t: -99999 };
 const VDIA_CADA = 30000;
-const VDIA_CAJA = { x: 30, y: 165, w: 640, h: 100 };
+const VDIA_CAJA = { x: 30, y: 165, w: 312, h: 100 };
+const VDIA_APARTE = { x: 358, y: 165, w: 312, h: 100 };
 
 function irAVentaDia() {
   pantalla = 14;
@@ -4105,6 +4340,7 @@ function pantallaVentaDia() {
   else sub = "Toca para actualizar";
   encabezado("Venta del día", sub, colSub);
   botonInterno(VDIA_CAJA, ["Cuadre de caja"], COLOR_CAJA);
+  botonInterno(VDIA_APARTE, ["Mi venta aparte"], COLOR_APARTE);
 
   if (!d) { altoContenido = 400; return; }
 
@@ -4125,7 +4361,22 @@ function pantallaVentaDia() {
   fill(textoSecundario);
   textSize(23);
   text("Comisión del empleado (18 %): $" + formato((r.venta - r.custom) * COMISION_EMPLEADO), 60, y + 180);
+  // Buen dia: la venta de hoy ya esta en el 10 % de los mejores dias
+  if (d.top10 && r.registrado > d.top10.umbral) {
+    fill(color('#3A8F5C'));
+    rect(410, y + 94, 236, 42, 21);
+    fill(blanco);
+    textAlign(CENTER, CENTER);
+    textStyle(BOLD);
+    textSize(19);
+    text(r.registrado > d.top10.record ? "🏆 ¡Día récord!" : "🎉 Top 10 % de días", 528, y + 115);
+    textStyle(NORMAL);
+    textAlign(LEFT, CENTER);
+  }
   y += 240;
+
+  // ---------- Como pagaron (lo registrado en la app) ----------
+  y = dibujarPagosVentaDia(d, y);
 
   // ---------- Comparacion con lo registrado en la app ----------
   const dif = r.venta - r.registrado;
@@ -4200,9 +4451,74 @@ function pantallaVentaDia() {
   altoContenido = y + 130;
 }
 
+// Desglose de pagos de las ordenes de hoy: efectivo, transferencia y tarjeta
+function dibujarPagosVentaDia(d, y) {
+  const suma = { efectivo: 0, transferencia: 0, tarjeta: 0, sinDato: 0 };
+  const cuenta = { efectivo: 0, transferencia: 0, tarjeta: 0, sinDato: 0 };
+  for (const o of d.ordenes || []) {
+    const k = suma[o.pago] !== undefined && o.pago ? o.pago : "sinDato";
+    suma[k] += o.total; cuenta[k]++;
+  }
+  const total = suma.efectivo + suma.transferencia + suma.tarjeta + suma.sinDato;
+  const alto = suma.sinDato > 0 ? 262 : 230;
+  tarjeta(30, y, 640, alto);
+  fill(textoSecundario);
+  textAlign(LEFT, CENTER);
+  textSize(20);
+  text("CÓMO PAGARON · REGISTRADO EN LA APP", 60, y + 44);
+
+  // Barra apilada con la proporcion de cada forma de pago
+  const bx = 60, bw = 580, by = y + 78;
+  fill('#F1F3F1');
+  rect(bx, by, bw, 20, 10);
+  if (total > 0) {
+    let x = bx;
+    const partes = PAGOS.map(p => [suma[p[0]], p[2]]).concat([[suma.sinDato, '#9AA09A']]).filter(p => p[0] > 0);
+    drawingContext.save();
+    drawingContext.beginPath();
+    drawingContext.roundRect ? drawingContext.roundRect(bx, by, bw, 20, 10) : drawingContext.rect(bx, by, bw, 20);
+    drawingContext.clip();
+    partes.forEach(([v, col]) => {
+      const w = bw * v / total;
+      fill(col);
+      rect(x, by, w + 0.5, 20);
+      x += w;
+    });
+    drawingContext.restore();
+  }
+
+  PAGOS.forEach(([k, etq, col], i) => {
+    const x = 60 + i * 200;
+    fill(col);
+    ellipse(x + 7, y + 140, 13, 13);
+    fill(textoSecundario);
+    textSize(20);
+    textAlign(LEFT, CENTER);
+    text(etq, x + 22, y + 140);
+    fill(texto);
+    textStyle(BOLD);
+    textSize(28);
+    text("$" + miles(suma[k]), x + 2, y + 178);
+    textStyle(NORMAL);
+    fill(textoSecundario);
+    textSize(18);
+    text(cuenta[k] + (cuenta[k] === 1 ? " orden" : " órdenes") +
+         (total > 0 && suma[k] > 0 ? " · " + Math.round(suma[k] / total * 100) + "%" : ""), x + 2, y + 208);
+  });
+  if (suma.sinDato > 0) {
+    fill(textoSecundario);
+    textSize(19);
+    text("Sin forma de pago: $" + formato(suma.sinDato) +
+         (d.ordenes.every(o => o.pago === undefined) ? " (falta publicar el script nuevo)" : ""), 60, y + 240);
+  }
+  textAlign(LEFT, CENTER);
+  return y + alto + 20;
+}
+
 function pressVentaDia(mx, my) {
   if (botonAtras.isOver(mx, my)) { irAHerramientas(); return; }
   if (enRect(mx, my, VDIA_CAJA)) { irACaja(); return; }
+  if (enRect(mx, my, VDIA_APARTE)) { irAAparte(); return; }
   if (enRect(mx, my, { x: 150, y: 105, w: 520, h: 46 })) cargarVentaDia();
 }
 
@@ -4251,10 +4567,9 @@ function resumenDeHistorial(d) {
   const vend = (d.vendidos || []).slice(0, N);
   while (vend.length < N) vend.push(0);
   vend.push((Number(d.fc) || 0) + (Number(d.fg) || 0));
-  let mas = "-", cant = 0;
-  vend.forEach((v, i) => { if (v > cant) { cant = v; mas = NOMBRES_RESUMEN[i]; } });
+  const [mas, cant] = masVendidoDe(vend, d.fc, d.fg);
   return {
-    postres: d.postres, masVendido: mas, cantMayor: cant, venta: d.venta, vendidos: vend,
+    postres: d.postres, masVendido: mas, cantMayor: cant, venta: d.venta, vendidos: vend, fc: d.fc, fg: d.fg,
     costo: d.costo, comision: d.comision, gastos: d.costo + d.fijos + d.comision,
     operativa: d.operativa, sinEmpleado: d.sinEmpleado, pagos: d.pagos, extras: d.extras, vendiYo: d.vendiYo
   };
@@ -5082,7 +5397,7 @@ function pantallaAparte() {
 }
 
 function pressAparte(mx, my) {
-  if (botonAtras.isOver(mx, my)) { irAHerramientas(); return; }
+  if (botonAtras.isOver(mx, my)) { irAVentaDia(); return; }
   for (const b of aparteZonas.modos) {
     if (enRect(mx, my, b)) { if (aparte.modo !== b.modo) { aparte.modo = b.modo; aparte.cant = {}; } return; }
   }
@@ -5301,7 +5616,7 @@ let estZonas = { chips: [], dias: [], horas: [], sem: [], semp: [], selector: nu
 // Dias de la semana empezando en lunes
 const DIAS_SEM = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
 const DIAS_SEM_LARGO = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábados", "domingos"];
-const PRODS_SEMANA = ["Fresas con Crema"].concat(postres);
+const PRODS_SEMANA = ["Fresas Chicas", "Fresas Grandes"].concat(postres);
 
 const NOMBRES_EST = postres.concat(["Fresas Chicas", "Fresas Grandes"]);
 
@@ -5393,8 +5708,9 @@ function resumenEst() {
     const w = (fechaDesdeIso(x.f).getDay() + 6) % 7;
     r.sem.n[w]++;
     r.sem.v[w] += x.v;
-    r.sem.u[0][w] += (x.fc || 0) + (x.fg || 0);
-    (x.c || []).forEach((n, i) => { r.sem.u[i + 1][w] += n; });
+    r.sem.u[0][w] += x.fc || 0;
+    r.sem.u[1][w] += x.fg || 0;
+    (x.c || []).forEach((n, i) => { r.sem.u[i + 2][w] += n; });
 
     x.o = operativaDia(x);
     r.venta += x.v; r.utilidad += x.u; r.operativa += x.o; r.postres += x.p;
@@ -5656,8 +5972,11 @@ function graficaVentas(r, y) {
 }
 
 function graficaPostres(r, y) {
-  const filas = NOMBRES_EST.map((nm, i) => ({ nm: nm, n: r.porPostre[i], i: i }))
-                           .sort((a, b) => b.n - a.n);
+  // De mas a menos vendido; Fresas Chicas y Grandes siempre juntas (en el lugar de la que mas se vendio)
+  const grupos = postres.map((nm, i) => [{ nm: nm, n: r.porPostre[i], i: i }]);
+  grupos.push([{ nm: "Fresas Chicas", n: r.porPostre[N], i: N }, { nm: "Fresas Grandes", n: r.porPostre[N + 1], i: N + 1 }]);
+  const filas = [].concat(...grupos.map(g => ({ g: g, n: Math.max(...g.map(f => f.n)) }))
+                                   .sort((a, b) => b.n - a.n).map(x => x.g));
   const altoFila = 48;
   const alto = 100 + filas.length * altoFila;
   noStroke();
@@ -5673,6 +5992,10 @@ function graficaPostres(r, y) {
   const xb = 330, wMax = 250;
   filas.forEach((f, k) => {
     const yy = y + 100 + k * altoFila;
+    if (f.i === N && filas[k + 1] && filas[k + 1].i === N + 1) {   // fresas: un fondo para las dos
+      fill('#FCEEF2');
+      rect(44, yy - 22, 612, altoFila * 2 - 4, 14);
+    }
     fill(f.n > 0 ? texto : color('#B4B9B4'));
     textAlign(LEFT, CENTER);
     textSize(23);
@@ -6667,7 +6990,7 @@ function dibujarPinDueno() {
   fill(textoSecundario);
   textSize(25);
   text(pinModo === "reinicio" ? "Escribe el PIN de registro para confirmar"
-       : "Para entrar a " + ((HERRAMIENTAS.find(h => h[0] === pinModo) || [0, "Herramientas"])[1]), 350, PIN_Y + 105);
+       : "Para entrar a " + (NOMBRES_HERR[pinModo] || (HERRAMIENTAS.find(h => h[0] === pinModo) || [0, "Herramientas"])[1]), 350, PIN_Y + 105);
 
   // Puntitos
   const n = pinDueno.length;
@@ -6829,12 +7152,7 @@ function calcularDesdePV() {
 
 function terminarCalculo(origen) {
 
-  for (let i = 0; i <= N; i++) {
-    if (vendidos[i] > cantidadMayor) {
-      cantidadMayor = vendidos[i];
-      postreMasVendido = NOMBRES_RESUMEN[i];
-    }
-  }
+  [postreMasVendido, cantidadMayor] = masVendidoDe(vendidos, fresasChicas, fresasGrandes);
 
   gastosBase = costoProduccion + RENTA + LUZ + GAS;
 
@@ -6885,7 +7203,8 @@ function handlePress(mxRaw, myRaw) {
 
   if (pantalla === 0) {
 
-    if (botonHerr.isOver(mx, my))            irAHerramientas();
+    if (enRect(mx, my, { x: OSC_ZONA.x - 16, y: OSC_ZONA.y - 16, w: OSC_ZONA.w + 32, h: OSC_ZONA.h + 32 })) cambiarOscuro();
+    else if (botonHerr.isOver(mx, my))       irAHerramientas();
     else if (botonPV.isOver(mx, my))         irAPV();
     else if (botonCierre.isOver(mx, my))     calcularDesdePV();
 

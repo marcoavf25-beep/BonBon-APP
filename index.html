@@ -3509,7 +3509,7 @@ function ordenesDelDia() {
 }
 
 // ============================================================
-// PANTALLA 9 - HERRAMIENTAS (cada una pide Face ID o PIN de dueño)
+// PANTALLA 9 - HERRAMIENTAS (se pide Face ID o PIN de dueño al entrar; adentro todo libre)
 // ============================================================
 
 const COLOR_HIST = '#D6337A';     // rosa: Historial de Venta (distinto a los demás botones)
@@ -3559,7 +3559,7 @@ function pantallaHerramientas() {
   text("Herramientas", 158, 80);
   fill(textoSecundario);
   textSize(23);
-  text(faceIdGuardado() ? "Cada una pide Face ID" : "Cada una pide tu PIN de dueño o Face ID", 160, 128);
+  text("Elige una herramienta", 160, 128);
 
   herrZonas = [];
   let yh = 150, grupo = "";
@@ -3606,7 +3606,7 @@ function pantallaHerramientas() {
 
 function pressHerramientas(mx, my) {
   if (botonAtras.isOver(mx, my)) { irAInicio(); return; }
-  for (const z of herrZonas) if (enRect(mx, my, z)) { entrarDueno(z.modo); return; }
+  for (const z of herrZonas) if (enRect(mx, my, z)) { entrarModo(z.modo); return; }
 }
 
 // Encabezado comun de las herramientas
@@ -6835,6 +6835,8 @@ function abrirPin(modo) {
 function escribirPin(d) {
   if (pinDueno.length < 8) pinDueno += d;
   pinError = "";
+  // PIN de dueño correcto: entra solo, sin tocar ENTRAR (el de reinicio sí pide ENTRAR)
+  if (pinModo !== "reinicio" && sha256Sync("bonbon:" + pinDueno) === PIN_DUENO_HASH) verificarPinDueno();
 }
 
 // SHA-256 sin esperas (iOS solo permite Face ID si se pide en el mismo toque)
@@ -6930,7 +6932,8 @@ function pedirFaceId() {
 }
 
 function entrarModo(modo) {
-  if (modo === "estad")        irAEstadisticas();
+  if (modo === "herr")         irAHerramientas();
+  else if (modo === "estad")        irAEstadisticas();
   else if (modo === "recetas") irARecetas();
   else if (modo === "caja")    irACaja();
   else if (modo === "prod")    irAProduccion();
@@ -7215,7 +7218,7 @@ function handlePress(mxRaw, myRaw) {
   if (pantalla === 0) {
 
     if (enRect(mx, my, { x: OSC_ZONA.x - 16, y: OSC_ZONA.y - 16, w: OSC_ZONA.w + 32, h: OSC_ZONA.h + 32 })) cambiarOscuro();
-    else if (botonHerr.isOver(mx, my))       irAHerramientas();
+    else if (botonHerr.isOver(mx, my))       entrarDueno("herr");   // pide Face ID / PIN de dueño
     else if (botonPV.isOver(mx, my))         irAPV();
     else if (botonCierre.isOver(mx, my))     calcularDesdePV();
 

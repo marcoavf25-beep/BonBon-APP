@@ -1626,7 +1626,7 @@ function pluralPostre(nombre, n) {
                /[aeioáéíóúy]$/.test(pal[i]) ? pal[i] + "s" : pal[i] + "es";
     }
   }
-  return pal.join(" ").replace(/\boreo\b/, "Oreo");
+  return pal.join(" ").replace(/\boreo\b/, "Oreo").replace(/\btiramisu\b/, "tiramisú");
 }
 
 // Cuantas piezas de cada postre se han vendido hoy (para empezar por el mas vendido)
@@ -1640,6 +1640,7 @@ function vendidosHoyPorPostre() {
 }
 
 // Mensajes de arriba de la barra: cuanto falta para el siguiente nivel, en dinero y en postres
+// (solo los que hay en el refri; si ninguno alcanza, solo el dinero)
 function mensajesBarra(t) {
   const p = t.pago;
   if (!p.nuevo) return ["El plan nuevo de pago empieza el " + textoFecha(fechaDesdeIso(PLAN_PAGO.activoDesde))];
@@ -1654,8 +1655,10 @@ function mensajesBarra(t) {
   const msgs = [];
   for (const k of orden) {
     const n = Math.ceil(falta / precios[k]);
+    // Solo postres que SI hay en el refri (sin contar lo que ya va en la orden) y que alcancen.
+    // Si no se sabe el stock, no se sugiere: queda solo el mensaje de dinero.
     const disp = disponible(postres[k]);
-    if (disp !== null && disp < n) continue;          // no hay tantos en el refri
+    if (disp === null || disp < n) continue;
     msgs.push(dinero);
     msgs.push("¡" + n + " " + pluralPostre(postres[k], n) + " más y llegas al Nivel " + sig.n + "!");
   }

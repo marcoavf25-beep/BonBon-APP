@@ -5520,6 +5520,7 @@ function pantallaCostos() {
   const mes = isoFecha(hoy).slice(0, 7);
   let total = 0, esteMes = 0, pagados = 0, tuyos = 0, primero = "";
   for (const x of dias) {
+    if (x.s) continue;                       // solo tu venta aparte: el empleado no cerró
     if (!primero || x.f < primero) primero = x.f;
     if (x.y) { tuyos++; continue; }
     const c = comisionDia(x);
@@ -5973,7 +5974,7 @@ const NOMBRES_EST = postres.concat(["Fresas Chicas", "Fresas Grandes"]);
 function cargarEstadisticasGuardadas() {
   try {
     const g = JSON.parse(localStorage.getItem(EST_KEY) || "null");
-    if (g && g.datos) { est.datos = g.datos; est.actualizado = g.actualizado || ""; }
+    if (g && g.datos) { est.datos = g.datos; juntarAparte(est.datos.dias || []); est.actualizado = g.actualizado || ""; }
   } catch (e) {}
 }
 
@@ -5997,7 +5998,7 @@ async function cargarEstadisticas() {
     });
     const j = await r.json();
     if (j.ok) {
-      est.datos = { dias: j.dias || [], horas: j.horas || [], merma: j.merma || [] };
+      est.datos = { dias: juntarAparte(j.dias || []), horas: j.horas || [], merma: j.merma || [] };
       est.actualizado = horaTexto(new Date());
       try { localStorage.setItem(EST_KEY, JSON.stringify({ datos: est.datos, actualizado: est.actualizado })); } catch (e) {}
     } else if (j.error === "PIN") {
@@ -6010,6 +6011,22 @@ async function cargarEstadisticas() {
     est.error = "Sin internet";
   }
   est.cargando = false;
+}
+
+// Suma la venta aparte del dueño (x.a) a cada dia: venta, utilidad bruta, postres y piezas por postre.
+// x.ve guarda la venta del empleado sola (con esa se calcula su pago). Se hace una sola vez por dia.
+function juntarAparte(dias) {
+  for (const x of dias) {
+    if (x.ve !== undefined) continue;
+    x.ve = x.v;
+    const a = x.a;
+    if (!a) continue;
+    x.v += a.v;
+    x.u += a.v - a.c;
+    x.p += a.p;
+    x.c = (x.c || []).map((n, i) => n + ((a.k || [])[i] || 0));
+  }
+  return dias;
 }
 
 // Hora de "1:55 pm", "13:55:00" o "1:55:00 p.m." -> 13
@@ -6099,7 +6116,7 @@ function resumenEst() {
   return r;
 }
 
-// Utilidad operativa = utilidad bruta - pago del empleado - renta, luz y gas del dia
+// Utilidad operativa = utilidad bruta (postres del empleado + tu venta aparte) - pago del empleado - renta, luz y gas del dia
 function operativaDia(x) {
   return x.u - comisionDia(x) - fijosDe(x.f);
 }
@@ -6107,9 +6124,9 @@ function operativaDia(x) {
 // Lo que se le pago al empleado ese dia (nada si vendiste tu; los Custom no cuentan: x.x)
 // x.e = lo que quedo guardado en el Sheet (los dias ya registrados conservan su pago)
 function comisionDia(x) {
-  if (x.y) return 0;
+  if (x.y || x.s) return 0;                 // vendiste tú, o ese dia solo hubo tu venta aparte
   if (typeof x.e === "number") return x.e;
-  return pagoDelDia(x.v - (x.x || 0), x.f);
+  return pagoDelDia((x.ve !== undefined ? x.ve : x.v) - (x.x || 0), x.f);
 }
 
 function dineroSigno(n) {
@@ -6474,10 +6491,10 @@ function tablaDias(r, y) {
     textAlign(LEFT, CENTER);
     textSize(23);
     text(DIAS[f.getDay()] + " " + f.getDate() + " " + MESES[f.getMonth()], 60, yy);
-    if (x.y) {                                        // dia marcado "Vendí Yo"
+    if (x.y || x.s) {                                 // dia marcado "Vendí Yo" o solo tu venta aparte
       fill(color(COLOR_HIST));
       textSize(17);
-      text("yo", 195, yy);
+      text(x.s ? "aparte" : "yo", 195, yy);
       fill(texto);
       textSize(23);
     }

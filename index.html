@@ -864,6 +864,7 @@ function draw() {
   else if (pantalla === 17) pantallaCostos();
   else if (pantalla === 18) pantallaOrdenes();
   else if (pantalla === 19) pantallaPlan();
+  else if (pantalla === 20) pantallaProdSemanal();
   else                     pantallaMerma();
 
   // Las ventanas de abajo se pegan al borde de lo que se ve
@@ -6141,6 +6142,7 @@ function pantallaEstadisticas() {
   textAlign(LEFT, CENTER);
   textSize(46);
   text("Estadísticas", 158, 80);
+  botonProdSemanal();
 
   let sub = "Toca una barra para ver el detalle", colSub = textoSecundario;
   if (est.cargando)   sub = "Actualizando…";
@@ -6710,6 +6712,7 @@ function globo(cx, y, lineas) {
 
 function pressEstadisticas(mx, my) {
   if (botonAtras.isOver(mx, my)) { irAHerramientas(); return; }
+  if (enRect(mx, my, BOTON_PROD_SEM)) { irAProdSemanal(); return; }
   if (estZonas.toppings && enRect(mx, my, estZonas.toppings)) { irAToppings(); return; }
   if (enRect(mx, my, { x: 150, y: 105, w: 520, h: 46 })) { cargarEstadisticas(); return; }
 
@@ -7560,6 +7563,259 @@ function irAPlan() { pantalla = 19; }
 // Pesos sin centavos si es cantidad cerrada: 470 -> "470", 325.1 -> "325.10"
 function pesos(n) { return Math.abs(n - Math.round(n)) < 0.005 ? miles(n) : nf(n, 0, 2); }
 
+// ============================================================
+// PANTALLA 20 - PRODUCCION SEMANAL (desde Estadisticas)
+//  Cuantas recetas de cada postre se venden en promedio por semana:
+//  piezas vendidas por semana ÷ lo que rinde la receta (pestaña "Recetas").
+//  Incluye la venta aparte del dueño. Fresas: porciones (chica 1, grande 1.5) y kg de fresa.
+// ============================================================
+
+const BOTON_PROD_SEM = { x: 466, y: 42, w: 204, h: 62 };
+const COLOR_PROD_SEM = '#E07B12';
+let psem = { semanas: 4 };
+let psemZonas = { chips: [] };
+
+function botonProdSemanal() {
+  const b = BOTON_PROD_SEM;
+  noStroke();
+  fill(COLOR_PROD_SEM);
+  rect(b.x, b.y, b.w, b.h, 31);
+  fill(blanco);
+  textAlign(CENTER, CENTER);
+  textStyle(BOLD);
+  textSize(20);
+  text("🧁 Producción", b.x + b.w / 2, b.y + 20);
+  text("semanal", b.x + b.w / 2, b.y + 43);
+  textStyle(NORMAL);
+  textAlign(LEFT, CENTER);
+}
+
+function irAProdSemanal() {
+  pantalla = 20;
+  if (!est.datos) cargarEstadisticas();
+  if (!rec.datos) cargarRecetas(true);
+}
+
+function sumarDiasIso(iso, n) {
+  const d = fechaDesdeIso(iso);
+  d.setDate(d.getDate() + n);
+  return isoFecha(d);
+}
+
+function diasEntreIso(a, b) {
+  return Math.round((fechaDesdeIso(b) - fechaDesdeIso(a)) / 86400000);
+}
+
+// Promedio por semana de cada postre en las ultimas psem.semanas semanas (0 = todo)
+function calcularProdSemanal() {
+  const todos = ((est.datos && est.datos.dias) || []).filter(x => x.f);
+  if (!todos.length) return null;
+  const fechas = todos.map(x => x.f).sort();
+  const fin = fechas[fechas.length - 1], primero = fechas[0];
+  const desde = psem.semanas > 0 ? sumarDiasIso(fin, -7 * psem.semanas + 1) : primero;
+  // Si hay menos datos que las semanas pedidas se usa lo que hay (unos dias de diferencia = dia cerrado, no cuenta)
+  const inicio = desde >= primero || diasEntreIso(desde, primero) < 7 ? desde : primero;
+  const dias = todos.filter(x => x.f >= inicio && x.f <= fin);
+  const semanas = Math.max(1, diasEntreIso(inicio, fin) + 1) / 7;
+
+  const items = [];
+  for (let k = 0; k < N; k++) {
+    const total = dias.reduce((a, x) => a + ((x.c || [])[k] || 0), 0);
+    items.push({ nombre: postres[k], k: k, total: total, receta: recetaDe(k), fresas: false });
+  }
+  const porc = dias.reduce((a, x) => a + (x.fc || 0) + FRESAS.grandes.porcion * (x.fg || 0), 0);
+  items.push({ nombre: "Fresas con Crema", k: N, total: porc, receta: recetaDe("chicas"), fresas: true });
+
+  for (const it of items) {
+    it.semana = it.total / semanas;
+    it.rinde = it.receta && it.receta.rinde > 0 ? it.receta.rinde : null;
+    it.recetas = it.rinde ? it.semana / it.rinde : null;
+  }
+  // Postres de mas a menos recetas; las fresas (en kg) siempre al final
+  items.sort((a, b) => (a.fresas - b.fresas) || (b.recetas ?? -1) - (a.recetas ?? -1) || b.semana - a.semana);
+  return { items: items, inicio: inicio, fin: fin, nDias: new Set(dias.map(x => x.f)).size, semanas: semanas,
+           piezas: items.filter(i => !i.fresas).reduce((a, i) => a + i.semana, 0) };
+}
+
+// 2.3 -> "2½" ; 0.2 -> "½" ; 3 -> "3" (a la media receta mas cercana)
+function medias(x) {
+  if (!(x > 0)) return "0";
+  const m = Math.max(0.5, Math.round(x * 2) / 2);
+  const ent = Math.floor(m);
+  return (ent > 0 ? String(ent) : "") + (m - ent ? "½" : "");
+}
+
+function unDecimal(x) {
+  const v = Math.round(x * 10) / 10;
+  return Number.isInteger(v) ? String(v) : v.toFixed(1);
+}
+
+// Fila de "charolas": una llena por receta completa y media por media receta
+function dibujarCharolas(x, y, recetas, col) {
+  const m = recetas > 0 ? Math.max(0.5, Math.round(recetas * 2) / 2) : 0;
+  const max = 10;
+  const llenas = Math.floor(m), media = m - llenas > 0;
+  let cx = x;
+  for (let i = 0; i < Math.min(llenas, max); i++) {
+    fill(col); rect(cx, y, 26, 18, 5); cx += 32;
+  }
+  if (media && llenas < max) {
+    fill(colorConAlfa(col, 60)); rect(cx, y, 26, 18, 5);
+    fill(col); rect(cx, y, 13, 18, 5, 0, 0, 5); cx += 32;
+  }
+  if (llenas > max) {
+    fill(textoSecundario); textSize(18); textAlign(LEFT, CENTER);
+    text("+" + (llenas - max), cx, y + 9);
+  }
+}
+
+function colorConAlfa(c, a) {
+  const k = color(c);
+  k.setAlpha(a);
+  return k;
+}
+
+function pantallaProdSemanal() {
+  let sub = "Cuántas recetas se venden a la semana", colSub;
+  if (est.cargando || rec.cargando) sub = "Actualizando…";
+  else if (est.error) { sub = est.error; colSub = rojo; }
+  else if (rec.error && !rec.datos) { sub = "Recetas: " + rec.error; colSub = rojo; }
+  encabezado("Producción semanal", sub, colSub);
+
+  // ---------- Periodo ----------
+  const opciones = [[4, "4 semanas"], [8, "8 semanas"], [0, "Todo"]];
+  psemZonas.chips = [];
+  opciones.forEach(([val, etq], k) => {
+    const b = { x: 30 + k * 218, y: 162, w: 204, h: 66, val: val };
+    psemZonas.chips.push(b);
+    const sel = psem.semanas === val;
+    noStroke();
+    if (sel) fill(COLOR_PROD_SEM); else { fill(blanco); stroke(borde); strokeWeight(2); }
+    rect(b.x, b.y, b.w, b.h, 33);
+    noStroke();
+    fill(sel ? blanco : texto);
+    textAlign(CENTER, CENTER);
+    textSize(25);
+    text(etq, b.x + b.w / 2, b.y + b.h / 2);
+  });
+  textAlign(LEFT, CENTER);
+
+  const r = calcularProdSemanal();
+  let y = 252;
+  if (!r) {
+    tarjeta(30, y, 640, 180);
+    fill(textoSecundario);
+    textAlign(CENTER, CENTER);
+    textSize(25);
+    text(est.cargando ? "Cargando…" : "Aún no hay días registrados.", 350, y + 90);
+    textAlign(LEFT, CENTER);
+    altoContenido = y + 220;
+    return;
+  }
+
+  // ---------- Resumen ----------
+  const fi = fechaDesdeIso(r.inicio), ff = fechaDesdeIso(r.fin);
+  tarjeta(30, y, 640, 170);
+  fill(textoSecundario);
+  textSize(20);
+  text("PROMEDIO POR SEMANA", 60, y + 38);
+  fill(texto);
+  textStyle(BOLD);
+  textSize(44);
+  text("≈ " + miles(r.piezas) + " postres", 60, y + 88);
+  textStyle(NORMAL);
+  fill(textoSecundario);
+  textSize(20);
+  text("Del " + fi.getDate() + " " + MESES[fi.getMonth()] + " al " + ff.getDate() + " " + MESES[ff.getMonth()] +
+       " · " + unDecimal(r.semanas) + (r.semanas === 1 ? " semana" : " semanas") + " · " + r.nDias +
+       (r.nDias === 1 ? " día con venta" : " días con venta"), 60, y + 132);
+  y += 190;
+
+  // ---------- Como leerlo ----------
+  fill(textoSecundario);
+  textSize(20);
+  textAlign(LEFT, TOP);
+  text("El número grande es cuántas recetas de cada postre vendes en una semana normal " +
+       "(piezas ÷ lo que rinde la receta). Cada cuadrito es una receta. Incluye tu venta aparte.", 40, y, 620, 90);
+  textAlign(LEFT, CENTER);
+  y += 92;
+
+  // ---------- Un renglon por postre ----------
+  for (const it of r.items) {
+    const h = 168;
+    tarjeta(30, y, 640, h);
+    // Foto
+    fill(colorConAlfa(COLOR_PROD_SEM, 28));
+    rect(48, y + 19, 130, 130, 22);
+    const foto = fotoDe(it.k);
+    if (foto) dibujarFoto(foto, 54, y + 25, 118, 118);
+    else { fill(textoSecundario); textAlign(CENTER, CENTER); textSize(50); text("🍰", 113, y + 84); }
+
+    // Nombre y piezas
+    textAlign(LEFT, CENTER);
+    fill(texto);
+    textStyle(BOLD);
+    textSize(27);
+    text(recortar(it.nombre, 300), 200, y + 40);
+    textStyle(NORMAL);
+    fill(textoSecundario);
+    textSize(20);
+    const nPz = it.semana < 10 ? unDecimal(it.semana) : miles(it.semana);
+    let linea;
+    if (it.fresas) linea = nPz + " porciones a la semana";
+    else linea = nPz + (nPz === "1" ? " pieza" : " piezas") + " a la semana";
+    text(linea, 200, y + 76);
+    if (it.rinde) {
+      text(it.fresas ? "1 kg de fresa ≈ " + it.rinde + " porciones"
+                     : "1 receta rinde " + it.rinde + (it.rinde === 1 ? " pieza" : " piezas"), 200, y + 104);
+      dibujarCharolas(200, y + 124, it.recetas, COLOR_PROD_SEM);
+    } else {
+      fill(rojo);
+      text(rec.datos ? "Sin receta en la pestaña Recetas" : "Cargando recetas…", 200, y + 104);
+    }
+
+    // Numero grande
+    textAlign(RIGHT, CENTER);
+    if (it.rinde) {
+      fill(it.recetas > 0 ? color(COLOR_PROD_SEM) : textoSecundario);
+      textStyle(BOLD);
+      textSize(it.fresas ? 46 : 60);
+      text(it.fresas ? unDecimal(it.recetas) + " kg" : medias(it.recetas), 646, y + 66);
+      textStyle(NORMAL);
+      fill(textoSecundario);
+      textSize(19);
+      text(it.fresas ? "de fresa" : (medias(it.recetas) === "1" || medias(it.recetas) === "½" ? "receta" : "recetas"), 646, y + 112);
+    } else {
+      fill(texto);
+      textStyle(BOLD);
+      textSize(44);
+      text(nPz, 646, y + 66);
+      textStyle(NORMAL);
+      fill(textoSecundario);
+      textSize(19);
+      text(it.fresas ? "porciones" : "piezas", 646, y + 112);
+    }
+    textAlign(LEFT, CENTER);
+    y += h + 16;
+  }
+
+  fill(textoSecundario);
+  textSize(19);
+  textAlign(LEFT, TOP);
+  text("Redondeado a la media receta más cercana. Lo que rinde cada receta sale de la pestaña \"Recetas\" del Sheet. " +
+       "Para saber cuánto preparar mañana usa Producción de mañana (en Herramientas).", 40, y + 4, 620, 120);
+  textAlign(LEFT, CENTER);
+  altoContenido = y + 130;
+}
+
+function pressProdSemanal(mx, my) {
+  if (botonAtras.isOver(mx, my)) { pantalla = 5; return; }
+  if (enRect(mx, my, { x: 150, y: 105, w: 520, h: 46 })) { cargarEstadisticas(); cargarRecetas(true); return; }
+  for (const c of psemZonas.chips) {
+    if (enRect(mx, my, c)) { psem.semanas = c.val; return; }
+  }
+}
+
 function pressPlan(mx, my) {
   if (botonAtras.isOver(mx, my)) irAInicio();
 }
@@ -7857,6 +8113,7 @@ function handlePress(mxRaw, myRaw) {
   else if (pantalla === 17)   { pressCostos(mx, my); }
   else if (pantalla === 18)   { pressOrdenes(mx, my); }
   else if (pantalla === 19)   { pressPlan(mx, my); }
+  else if (pantalla === 20)   { pressProdSemanal(mx, my); }
   else                        { pressMerma(mx, my); }
 }
 

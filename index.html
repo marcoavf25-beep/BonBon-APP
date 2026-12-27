@@ -770,10 +770,12 @@ function setup() {
   botonPV = new BigButton(50, 414, 600, 180,
     "Punto de Venta", "Registra cada orden del día", rojo, rojoHover);
   botonCierre = new BigButton(50, 614, 600, 180,
-    "Cierre con PDV", "Resumen del día y registro", color(CHOCOLATE), color('#5E3A2C'));
+    "Cierre", "Resumen del día y registro", color(CREMA), color('#FFFDF8'), color(CARMIN));
+  botonCierre.crudo = true;        // crema con letras carmín también en modo oscuro
   // Secundario: un poco mas chico
   botonPlan = new BigButton(50, 814, 600, 124,
-    "Plan de pago", "Cómo ganas más cada día", color(CREMA), color('#FFFDF8'), color(CARMIN));
+    "Plan de pago", "Cómo ganas más cada día", color(VAINILLA), color('#F7EBD3'), color(CHOCOLATE));
+  botonPlan.crudo = true;          // vainilla con letras chocolate también en modo oscuro
 
   botonAtras    = new Button(40, 52, 92, 76, "←", 30);
 
@@ -8320,13 +8322,17 @@ class BigButton {
 
   display() {
     let hover = this.isOver(mouseX, mouseY - OFFSET_Y);
+    if (this.crudo) oscuroCrudo = true;      // colores exactos de la marca, sin traducir
 
     noStroke();
     fill(0, 22);
     rect(this.x, this.y + 7, this.w, this.h, 28);
 
     fill(hover ? this.hover : this.base);
+    // Boton vainilla sobre fondo vainilla (modo claro): orilla tostada para que se distinga
+    if (this.crudo && !oscuro && this.base.toString("#rrggbb").toUpperCase() === VAINILLA) { stroke('#D9BE8C'); strokeWeight(3); }
     rect(this.x, this.y, this.w, this.h, 28);
+    noStroke();
 
     const osc = this.oscura;
     const chico = this.h < 150;          // boton secundario (Plan de pago)
@@ -8347,6 +8353,7 @@ class BigButton {
     text(this.sublabel, this.x + 45, this.y + this.h/2 + (chico ? 24 : 32));
 
     textAlign(LEFT, CENTER);
+    oscuroCrudo = false;
   }
 
   isOver(mx, my) {

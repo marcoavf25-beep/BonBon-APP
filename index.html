@@ -1952,15 +1952,31 @@ function pantallaPV() {
   altoContenido = b.y + b.h + 30;
 }
 
+// Fondo de cada mosaico del PDV: solo colores de la marca (índice = ref del mosaico)
+const FONDO_TILE = {
+  0: CARMIN, 1: VAINILLA, 2: CHOCOLATE, 3: CHOCOLATE, 4: VAINILLA, 5: CARMIN, 6: CARMIN, 7: CHOCOLATE,
+  [N]: VAINILLA, [REF_TOPX]: VAINILLA, [REF_CUSTOM]: CARMIN
+};
+// Fondo y letra según el modo: vainilla → crema en modo claro; chocolate más oscuro en modo oscuro
+function coloresTile(i) {
+  const base = FONDO_TILE[i] || CREMA;
+  if (base === CARMIN)    return { bg: CARMIN, letra: CREMA, aviso: CREMA };
+  if (base === CHOCOLATE) return { bg: oscuro ? '#36201A' : CHOCOLATE, letra: VAINILLA, aviso: '#FF7A93' };
+  return { bg: oscuro ? VAINILLA : CREMA, letra: CHOCOLATE, aviso: CARMIN };
+}
+
 function dibujarTile(k) {
   const t = tiles[k];
   const i = t.ref;
   const esFresas = i === N;
   const extra = i === REF_TOPX ? { col: COLOR_TOPX, lineas: ["Topping", "Extra"], precio: "$" + PRECIO_CLASICOS + " / $" + PRECIO_PREMIUM }
               : i === REF_CUSTOM ? { col: COLOR_CUSTOM, lineas: ["Custom"], precio: "Otro precio" } : null;
-  const bg  = esFresas ? rojo   : color((extra ? extra.col : COLORES_PV[i])[0]);
-  const acc = esFresas ? blanco : color((extra ? extra.col : COLORES_PV[i])[1]);
+  const ct  = coloresTile(i);
+  const bg  = color(ct.bg);
+  const acc = color(ct.letra);
+  const avi = color(ct.aviso);
 
+  oscuroCrudo = true;                 // colores exactos de la marca
   noStroke();
   fill(0, 16);
   rect(t.x, t.y + 5, t.w, t.h, 26);
@@ -1990,7 +2006,7 @@ function dibujarTile(k) {
 
   // Precio
   const q = extra ? null : disponible(esFresas ? "Fresas" : postres[i]);
-  fill(esFresas ? color(255, 225) : acc);
+  fill(acc);
   textSize(26);
   if (esFresas && q !== null && q < FRESAS.chicas.porcion) {
     textStyle(BOLD);
@@ -2005,13 +2021,15 @@ function dibujarTile(k) {
     textAlign(RIGHT, CENTER);
     textSize(21);
     if (q <= 0) {
-      fill(rojo);
+      fill(avi);
       textStyle(BOLD);
       text("AGOTADO", t.x + t.w - 16, t.y + t.h - (foto ? 20 : 30));
       textStyle(NORMAL);
     } else {
-      fill(q <= 2 ? rojo : acc);
+      fill(q <= 2 ? avi : acc);
+      if (q <= 2) textStyle(BOLD);
       text("quedan " + cantidadTexto(q), t.x + t.w - 16, t.y + t.h - (foto ? 20 : 30));
+      textStyle(NORMAL);
     }
     textAlign(LEFT, CENTER);
   }
@@ -2019,9 +2037,9 @@ function dibujarTile(k) {
   // Cuantos van en esta orden
   const n = cuentaEnCarrito(i);
   if (n > 0) {
-    fill(esFresas ? blanco : acc);
+    fill(acc);
     ellipse(t.x + t.w - 34, t.y + 36, 50, 50);
-    fill(esFresas ? rojo : bg);
+    fill(bg);
     textAlign(CENTER, CENTER);
     textStyle(BOLD);
     textSize(26);
@@ -2033,10 +2051,11 @@ function dibujarTile(k) {
   // Agotado: se ve apagado
   const agotado = q !== null && q < (esFresas ? FRESAS.chicas.porcion : 1);
   if (agotado) {
-    fill(245, 246, 244, 150);
+    fill(oscuro ? color(32, 18, 13, 150) : color(243, 227, 195, 160));
     rect(t.x, t.y, t.w, t.h, 26);
   }
 
+  oscuroCrudo = false;
   // Destello al tocar (rojo si estaba agotado)
   const dt = millis() - destello[i];
   if (dt < 260) {

@@ -1859,12 +1859,13 @@ function ponerMensaje(el, txt, fiesta) {
 function actualizarBarra(visible) {
   const el = document.getElementById("barra");
   if (!el) return;
-  if (!visible) {
+  // La barra del empleado aparece hasta que se hace la primera orden del día (o desde el reinicio)
+  const t = visible ? totalesPV() : null;
+  if (!visible || t.ordenes === 0) {
     if (el.style.display !== "none") el.style.display = "none";
     barraAlto = 0;
     return;
   }
-  const t = totalesPV();
   const p = t.pago;
   if (el.style.display !== "block") el.style.display = "block";
   revisarSubida(el, p);

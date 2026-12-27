@@ -1009,6 +1009,10 @@ function pantallaInicio() {
   botonHerr.display();
   botonPV.display();
   botonCierre.display();
+  // Plan de pago: modo claro chocolate con letras vainilla; modo oscuro vainilla con letras chocolate
+  botonPlan.base   = color(oscuro ? VAINILLA : CHOCOLATE);
+  botonPlan.hover  = color(oscuro ? '#F7EBD3' : '#5E3A2C');
+  botonPlan.oscura = color(oscuro ? CHOCOLATE : VAINILLA);
   botonPlan.display();
   dibujarInterruptorOscuro();
 

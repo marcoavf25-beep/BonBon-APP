@@ -3954,12 +3954,14 @@ const COLOR_HIST = FRESA;         // Historial de Venta
 const COLOR_APARTE = '#343A40';   // gris carbón: Mi venta aparte
 const HERRAMIENTAS = [
   ["venta",   "Venta del día",        "Lo vendido hoy, pagos, caja y tu venta",  CARMIN, "Números"],
-  ["hist",    "Historial de Venta",   "Los últimos 5 cierres, día por día",   COLOR_HIST, "Números"],
+  ["hist",    "Historial de Venta",   "Los últimos 5 cierres, día por día",   VAINILLA, "Números"],
   ["estad",  "Estadísticas",         "Ventas, utilidades y gráficas",        CHOCOLATE, "Números"],
-  ["costos",  "Check de Costos",      "Renta, luz, gas y pago al empleado",   CARAMELO, "Números"],
-  ["inv",     "Inventario",           "Stock, producción de mañana y merma",  CACAO, "Producción"],
-  ["recetas", "Recetas",              "Ingredientes, costos y tiendas",       CREMA, "Producción"]
+  ["costos",  "Check de Costos",      "Renta, luz, gas y pago al empleado",   CREMA, "Números"],
+  ["inv",     "Inventario",           "Stock, producción de mañana y merma",  CARMIN, "Producción"],
+  ["recetas", "Recetas",              "Ingredientes, costos y tiendas",       VAINILLA, "Producción"]
 ];
+// Solo colores de la marca, siempre en pareja: carmín-crema y vainilla-chocolate (se alternan)
+const LETRA_HERR = { [CARMIN]: CREMA, [CREMA]: CARMIN, [VAINILLA]: CHOCOLATE, [CHOCOLATE]: VAINILLA };
 // Mi venta aparte ahora vive dentro de Venta del día (sigue pidiendo Face ID / PIN si se abre sola)
 const NOMBRES_HERR = { aparte: "Mi venta aparte" };
 // Herramientas que ahora viven dentro de otra (Inventario o Venta del día)
@@ -4020,25 +4022,30 @@ function pantallaHerramientas() {
     const b = { x: 30, y: yh, w: 640, h: 140, modo: modo };
     yh += 156;
     herrZonas.push(b);
-    const oscuro = modo === "recetas";
+    const letra = color(LETRA_HERR[col] || CREMA);
+    oscuroCrudo = true;                 // colores exactos de la marca en los dos modos
     noStroke();
     fill(0, 20);
     rect(b.x, b.y + 6, b.w, b.h, 26);
     fill(col);
+    // vainilla sobre el fondo vainilla (modo claro): orilla tostada para que se distinga
+    if (col === VAINILLA && !oscuro) { stroke('#D9BE8C'); strokeWeight(3); }
     rect(b.x, b.y, b.w, b.h, 26);
-    fill(oscuro ? color(CHOCOLATE) : blanco);
+    noStroke();
+    fill(letra);
     textAlign(LEFT, CENTER);
     textSize(35);
     textFont(FUENTE_TITULO);
     text(titulo, b.x + 40, b.y + 50);
     textFont(FUENTE);
-    if (oscuro) fill(74, 42, 31, 200); else fill(255, 200);
+    letra.setAlpha(210); fill(letra);
     textSize(23);
     text(sub, b.x + 40, b.y + 98);
-    if (oscuro) fill(74, 42, 31, 150); else fill(255, 160);
+    letra.setAlpha(160); fill(letra);
     textAlign(RIGHT, CENTER);
     textSize(36);
     text("→", b.x + b.w - 36, b.y + b.h / 2);
+    oscuroCrudo = false;
   });
   textAlign(LEFT, CENTER);
   altoContenido = yh + 20;

@@ -3982,7 +3982,8 @@ const HERRAMIENTAS = [
   ["estad",  "Estadísticas",         "Ventas, utilidades y gráficas",        CHOCOLATE, "Números"],
   ["costos",  "Check de Costos",      "Renta, luz, gas y pago al empleado",   CREMA, "Números"],
   ["inv",     "Inventario",           "Stock, producción de mañana y merma",  CARMIN, "Producción"],
-  ["recetas", "Recetas",              "Ingredientes, costos y tiendas",       VAINILLA, "Producción"]
+  ["recetas", "Recetas",              "Ingredientes, costos y tiendas",       VAINILLA, "Producción"],
+  ["psem",    "Producción semanal",   "Cuántas recetas de cada postre por semana", CHOCOLATE, "Producción"]
 ];
 // Solo colores de la marca, siempre en pareja: carmín-crema y vainilla-chocolate (se alternan)
 const LETRA_HERR = { [CARMIN]: CREMA, [CREMA]: CARMIN, [VAINILLA]: CHOCOLATE, [CHOCOLATE]: VAINILLA };
@@ -6276,8 +6277,7 @@ function pantallaEstadisticas() {
   fill(texto);
   textAlign(LEFT, CENTER);
   textSize(46);
-  tituloMarca("Estadísticas", 158, 80, 296);
-  botonProdSemanal();
+  tituloMarca("Estadísticas", 158, 80, 510);
 
   let sub = "Toca una barra para ver el detalle", colSub = textoSecundario;
   if (est.cargando)   sub = "Actualizando…";
@@ -6847,7 +6847,6 @@ function globo(cx, y, lineas) {
 
 function pressEstadisticas(mx, my) {
   if (botonAtras.isOver(mx, my)) { irAHerramientas(); return; }
-  if (enRect(mx, my, BOTON_PROD_SEM)) { irAProdSemanal(); return; }
   if (estZonas.toppings && enRect(mx, my, estZonas.toppings)) { irAToppings(); return; }
   if (enRect(mx, my, { x: 150, y: 105, w: 520, h: 46 })) { cargarEstadisticas(); return; }
 
@@ -7447,6 +7446,7 @@ function entrarModo(modo) {
   else if (modo === "hist")    irAHistorialVenta();
   else if (modo === "aparte")  irAAparte();
   else if (modo === "costos")  irACostos();
+  else if (modo === "psem")    irAProdSemanal();
 }
 
 // Botones de dueño: primero Face ID (si esta activado), si no, el PIN
@@ -7704,31 +7704,15 @@ function irAPlan() { pantalla = 19; }
 function pesos(n) { return Math.abs(n - Math.round(n)) < 0.005 ? miles(n) : nf(n, 0, 2); }
 
 // ============================================================
-// PANTALLA 20 - PRODUCCION SEMANAL (desde Estadisticas)
+// PANTALLA 20 - PRODUCCION SEMANAL (desde Herramientas › Producción)
 //  Cuantas recetas de cada postre se venden en promedio por semana:
 //  piezas vendidas por semana ÷ lo que rinde la receta (pestaña "Recetas").
 //  Incluye la venta aparte del dueño. Fresas: porciones (chica 1, grande 1.5) y kg de fresa.
 // ============================================================
 
-const BOTON_PROD_SEM = { x: 466, y: 42, w: 204, h: 62 };
 const COLOR_PROD_SEM = CARAMELO;
 let psem = { semanas: 4 };
 let psemZonas = { chips: [] };
-
-function botonProdSemanal() {
-  const b = BOTON_PROD_SEM;
-  noStroke();
-  fill(COLOR_PROD_SEM);
-  rect(b.x, b.y, b.w, b.h, 31);
-  fill(blanco);
-  textAlign(CENTER, CENTER);
-  textStyle(BOLD);
-  textSize(20);
-  text("🧁 Producción", b.x + b.w / 2, b.y + 20);
-  text("semanal", b.x + b.w / 2, b.y + 43);
-  textStyle(NORMAL);
-  textAlign(LEFT, CENTER);
-}
 
 function irAProdSemanal() {
   pantalla = 20;
@@ -7943,7 +7927,7 @@ function pantallaProdSemanal() {
 }
 
 function pressProdSemanal(mx, my) {
-  if (botonAtras.isOver(mx, my)) { pantalla = 5; return; }
+  if (botonAtras.isOver(mx, my)) { irAHerramientas(); return; }
   if (enRect(mx, my, { x: 150, y: 105, w: 520, h: 46 })) { cargarEstadisticas(); cargarRecetas(true); return; }
   for (const c of psemZonas.chips) {
     if (enRect(mx, my, c)) { psem.semanas = c.val; return; }

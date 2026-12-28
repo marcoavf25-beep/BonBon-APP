@@ -993,6 +993,38 @@ function mostrarOrdenar() {
 // PANTALLA 0 - INICIO
 // ============================================================
 
+// ------------------------------------------------------------
+// BonBon asomado (inicio): cuerpo del isotipo, ojo izquierdo abierto, el derecho
+// guiñando, media sonrisa (se corta con la orilla) y las manos agarradas a la orilla.
+// ------------------------------------------------------------
+const SVG_BONBON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-70 0 440 230">' +
+  // cuerpo (silueta del isotipo)
+  '<path d="M10,268 C-2,150 40,8 158,4 C272,0 314,124 306,268 Z" fill="#C30033"/>' +
+  // ojo izquierdo abierto
+  '<path d="M86,80 A17,17 0 0 1 120,80 L120,138 Q103,124 86,138 Z" fill="#FAF6EF"/>' +
+  // ojo derecho guiñando (cerrado)
+  '<path d="M176,112 Q193,84 210,112" fill="none" stroke="#FAF6EF" stroke-width="15" stroke-linecap="round"/>' +
+  // sonrisa (la mitad de abajo queda tapada por la orilla)
+  '<path d="M66,170 C90,150 130,150 157,168 C184,150 224,150 248,170 C254,252 60,252 66,170 Z" fill="#FAF6EF"/>' +
+  // manos agarradas a la orilla
+  '<g fill="#C30033" stroke="#8E0025" stroke-width="5" stroke-linejoin="round">' +
+    '<path d="M-52,230 L-52,200 Q-52,182 -38,182 Q-30,170 -18,178 Q-8,166 4,176 Q16,166 26,180 Q40,180 40,198 L40,230 Z"/>' +
+    '<path d="M260,230 L260,198 Q260,180 274,180 Q284,166 296,176 Q308,166 318,178 Q330,170 338,182 Q352,182 352,200 L352,230 Z"/>' +
+  '</g>' +
+  '<g fill="none" stroke="#8E0025" stroke-width="4" stroke-linecap="round">' +
+    '<path d="M-29,186 L-29,204 M-7,180 L-7,202 M15,182 L15,202"/>' +
+    '<path d="M285,182 L285,202 M307,180 L307,202 M329,186 L329,204"/>' +
+  '</g>' +
+  '</svg>';
+const imgBonbon = new Image();
+imgBonbon.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(SVG_BONBON);
+
+function dibujarBonbonAsomado(yFondo) {
+  if (!imgBonbon.complete || !imgBonbon.naturalWidth) return;
+  const w = 640, h = w * 230 / 440;          // misma proporción que el viewBox
+  drawingContext.drawImage(imgBonbon, 350 - w / 2, yFondo - h, w, h);
+}
+
 function pantallaInicio() {
 
   // Banda carmín con orilla de "tejas" (patrón de la marca) y el isotipo en crema
@@ -1003,11 +1035,22 @@ function pantallaInicio() {
   const paso = 58;
   for (let x = paso / 2 - 6; x < BASE_W + paso; x += paso) ellipse(x, 168, paso, 52);
   oscuroCrudo = false;
+  // Isotipo + logotipo ("Bon / Bon" en Caprasimo), centrados juntos
   const iso = document.getElementById("isotipo-crema");
-  if (iso && iso.complete && iso.naturalWidth) {
-    const h = 128, w = h * iso.naturalWidth / iso.naturalHeight;
-    drawingContext.drawImage(iso, 350 - w / 2, 18, w, h);
-  }
+  const hIso = 116;
+  const wIso = iso && iso.naturalWidth ? hIso * iso.naturalWidth / iso.naturalHeight : 0;
+  textFont(FUENTE_TITULO);
+  textSize(60);
+  const wLogo = textWidth("Bon");
+  const x0 = 330 - (wIso + 24 + wLogo) / 2;
+  if (iso && iso.complete && iso.naturalWidth) drawingContext.drawImage(iso, x0, 22, wIso, hIso);
+  oscuroCrudo = true;
+  fill(CREMA);
+  textAlign(LEFT, CENTER);
+  text("Bon", x0 + wIso + 24, 52);
+  text("Bon", x0 + wIso + 24, 108);
+  oscuroCrudo = false;
+  textFont(FUENTE);
 
   const t = totalesPV();
   botonCierre.sublabel = t.ordenes + (t.ordenes === 1 ? " orden hoy" : " órdenes hoy") + " · resumen y registro";
@@ -1027,7 +1070,11 @@ function pantallaInicio() {
   botonPlan.display();
   dibujarInterruptorOscuro();
 
-  altoContenido = 1066;
+  // BonBon grande asomado abajo (pegado al fondo de la pantalla)
+  const minFondo = 1034 + 360;
+  const fondoVista = altoLienzo - OFFSET_Y - barraAlto;
+  dibujarBonbonAsomado(Math.max(minFondo, fondoVista));
+  altoContenido = minFondo;
 }
 
 // ============================================================

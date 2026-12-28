@@ -1107,11 +1107,15 @@ function pantallaResultados() {
   dibujarResumenDia({
     postres: totalPostres, masVendido: postreMasVendido, cantMayor: cantidadMayor,
     venta: ventaTotal, vendidos: vendidos, fc: fresasChicas, fg: fresasGrandes, costo: costoProduccion, comision: comisionEmpleado, f: isoFecha(fechaRegistro),
-    gastos: totalGastos, operativa: profitLibre, sinEmpleado: profitSinEmpleado, pagos: pagosCierre, extras: extrasCierre
+    gastos: totalGastos, operativa: profitLibre, sinEmpleado: profitSinEmpleado, pagos: pagosCierre, extras: extrasCierre,
+    soloPago: true
   }, 0);
 
+  // En el Cierre no va el desglose de gastos: los botones suben
+  const yReg = 1336;
+  botonDiaAntes.y = botonRegistrar.y = botonDiaDespues.y = yReg;
   dibujarRegistro();
-  altoContenido = 1900;
+  altoContenido = yReg + 150;
 }
 
 // ------------------------------------------------------------
@@ -1199,6 +1203,28 @@ function dibujarResumenDia(r, y0) {
   });
   textAlign(LEFT, CENTER);
 
+  // ---------- Cierre: solo el pago del empleado (grande y en verde) ----------
+  if (r.soloPago) {
+    oscuroCrudo = true;
+    fill(VERDE_CHECAR);
+    rect(30, y0 + 909, 640, 250, 26);
+    fill(CREMA);
+    textSize(26);
+    text("PAGO DEL EMPLEADO HOY", 65, y0 + 958);
+    textStyle(BOLD);
+    textSize(84);
+    text("$" + formato(r.comision), 65, y0 + 1040);
+    textStyle(NORMAL);
+    fill(250, 246, 239, 210);
+    textSize(23);
+    const base = planNuevoEn(r.f) ? PLAN_PAGO.base : 0;
+    text(planNuevoEn(r.f) ? "Base $" + formato(base) + " + comisión $" + formato(r.comision - base)
+                          : etiquetaEmpleado(false, r.f), 65, y0 + 1112);
+    oscuroCrudo = false;
+    dibujarPagosResumen(r, y0 + 1181 - 1600);
+    return;
+  }
+
   // ---------- Desglose de gastos ----------
   fill(blanco);
   rect(30, y0 + 909, 640, 400, 26);
@@ -1260,7 +1286,11 @@ function dibujarResumenDia(r, y0) {
   textSize(42);
   text("$" + formato(r.sinEmpleado), 65, y0 + 1546);
 
-  // ---------- Como pagaron ----------
+  dibujarPagosResumen(r, y0);
+}
+
+// "Cómo pagaron" (y0 igual que en dibujarResumenDia: la tarjeta empieza en y0 + 1600)
+function dibujarPagosResumen(r, y0) {
   fill(blanco);
   rect(30, y0 + 1600, 640, 128, 26);
   fill(textoSecundario);

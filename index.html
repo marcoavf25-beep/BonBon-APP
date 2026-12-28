@@ -951,6 +951,7 @@ function draw() {
   else if (pantalla === 19) pantallaPlan();
   else if (pantalla === 20) pantallaProdSemanal();
   else if (pantalla === 21) pantallaChecar();
+  else if (pantalla === 22) pantallaBonos();
   else                     pantallaMerma();
 
   // Las ventanas de abajo se pegan al borde de lo que se ve
@@ -3993,7 +3994,8 @@ const HERRAMIENTAS = [
   ["costos",  "Check de Costos",      "Renta, luz, gas y pago al empleado",   CREMA, "Números"],
   ["inv",     "Inventario",           "Stock, producción de mañana y merma",  CARMIN, "Producción"],
   ["recetas", "Recetas",              "Ingredientes, costos y tiendas",       VAINILLA, "Producción"],
-  ["psem",    "Producción semanal",   "Cuántas recetas de cada postre por semana", CHOCOLATE, "Producción"]
+  ["psem",    "Producción semanal",   "Cuántas recetas de cada postre por semana", CHOCOLATE, "Producción"],
+  ["bonos",   "Bonos",                "Puntualidad y cero merma de cada semana", CREMA, "Plantilla"]
 ];
 // Solo colores de la marca, siempre en pareja: carmín-crema y vainilla-chocolate (se alternan)
 const LETRA_HERR = { [CARMIN]: CREMA, [CREMA]: CARMIN, [VAINILLA]: CHOCOLATE, [CHOCOLATE]: VAINILLA };
@@ -7458,6 +7460,7 @@ function entrarModo(modo) {
   else if (modo === "costos")  irACostos();
   else if (modo === "psem")    irAProdSemanal();
   else if (modo === "ubic")    guardarUbicacionNegocio();
+  else if (modo === "bonos")   irABonos();
 }
 
 // Botones de dueño: primero Face ID (si esta activado), si no, el PIN
@@ -8269,12 +8272,14 @@ function dibujarSemanaChecar(sem, x, y, w, claro) {
     noStroke();
     let col = claro ? color(255, 255, 255, 60) : color('#E6E1D8');
     let ic = "";
-    if (d && d.estado === "Puntual") { col = color(CREMA); ic = "✓"; }
-    else if (d && d.estado === "Retardo") { col = color('#F2C14E'); ic = "!"; }
+    if (d && d.estado === "Puntual") { col = claro ? color(CREMA) : color(VERDE_CHECAR); ic = "✓"; }
+    else if (d && d.perdonado) { col = color('#9AA09A'); ic = "–"; }
+    else if (d && d.estado === "Retardo") { col = color('#E0A526'); ic = "!"; }
     else if (d && d.estado === "Tarde") { col = color(CARMIN); ic = "✕"; }
+    else if (d && d.estado === "Falta") { col = color(CHOCOLATE); ic = "✕"; }
     fill(col);
     ellipse(cx, y + 30, 60, 60);
-    fill(d && d.estado === "Puntual" ? color(VERDE_CHECAR) : d ? color(255) : (claro ? color(255, 200) : color('#8A8F8A')));
+    fill(d && d.estado === "Puntual" && claro ? color(VERDE_CHECAR) : d ? color(255) : (claro ? color(255, 200) : color('#8A8F8A')));
     textAlign(CENTER, CENTER);
     textStyle(BOLD);
     textSize(28);
@@ -8283,7 +8288,8 @@ function dibujarSemanaChecar(sem, x, y, w, claro) {
     fill(claro ? color(255, 230) : texto);
     textSize(21);
     text(et, cx, y + 84);
-    if (d) { textSize(17); fill(claro ? color(255, 190) : textoSecundario); text(d.h, cx, y + 108); }
+    if (d) { textSize(17); fill(claro ? color(255, 190) : textoSecundario);
+             text(d.perdonado ? "perdonado" : d.estado === "Falta" ? "falta" : d.h, cx, y + 108); }
   });
   textAlign(LEFT, CENTER);
 }
@@ -8593,7 +8599,8 @@ function dibujarBonosPlan(y) {
     "Llegar hasta las 7:05 pm cuenta como puntual.",
     "Tienes 1 retardo permitido a la semana, solo hasta las 7:30 pm.",
     "Si llegas tarde 2 veces, o después de las 7:30 pm, pierdes el bono de esa semana.",
-    "Tus días: martes, jueves, viernes, sábado y domingo (lunes y miércoles descansas)."
+    "Si un día de trabajo no checas tu entrada, también pierdes el bono de esa semana.",
+    "Tus días: martes, jueves, viernes, sábado y domingo (lunes y miércoles descansas). Si te toca suplir, ese día cuenta para ti."
   ]);
   y = tarjetaBono(y, color(CHOCOLATE), "Bono de cero merma", 50, [
     "Si en toda la semana no se echa a perder ningún postre, ganas $50 extra.",
@@ -8627,7 +8634,7 @@ function dibujarBonosPlan(y) {
       textSize(32);
       text(b.nombre, 60, ey + 40);
       textFont(FUENTE);
-      const total = (b.puntualidad ? b.bonoPuntualidad : 0) + (b.merma ? b.bonoMerma : 0);
+      const total = b.total !== undefined ? b.total : (b.puntualidad ? b.bonoPuntualidad : 0) + (b.merma ? b.bonoMerma : 0);
       fill(total ? color('#2F7A4D') : textoSecundario);
       textStyle(BOLD);
       textSize(32);
@@ -8637,8 +8644,7 @@ function dibujarBonosPlan(y) {
       textAlign(LEFT, CENTER);
       textSize(22);
       fill(b.puntualidad ? color('#2F7A4D') : rojo);
-      text((b.puntualidad ? "✓" : "✕") + " Puntualidad · " + b.puntuales + " puntual" + (b.puntuales === 1 ? "" : "es") +
-           ", " + b.retardos + " retardo" + (b.retardos === 1 ? "" : "s") + (b.tardes ? ", " + b.tardes + " tarde" : ""), 60, ey + 88);
+      text(textoPuntualidad(b), 60, ey + 88);
       fill(b.merma ? color('#2F7A4D') : rojo);
       const piezas = (b.mermas || []).reduce((a, m) => a + m.n, 0);
       text((b.merma ? "✓ Cero merma" : "✕ Merma · " + piezas + (piezas === 1 ? " pieza" : " piezas")), 60, ey + 122);
@@ -8646,6 +8652,208 @@ function dibujarBonosPlan(y) {
     });
   }
   return y + alto + 24;
+}
+
+// Resumen de una linea de la puntualidad de un empleado
+function textoPuntualidad(b) {
+  if (b.aplica === false) return "– No trabajó esta semana";
+  const partes = [b.puntuales + " puntual" + (b.puntuales === 1 ? "" : "es")];
+  partes.push(b.retardos + " retardo" + (b.retardos === 1 ? "" : "s"));
+  if (b.tardes) partes.push(b.tardes + " tarde");
+  if (b.faltas) partes.push(b.faltas + " falta" + (b.faltas === 1 ? "" : "s"));
+  return (b.puntualidad ? "✓" : "✕") + " Puntualidad · " + partes.join(", ");
+}
+
+// ============================================================
+// PANTALLA 22 - BONOS (Herramientas -> Plantilla -> Bonos, solo dueño)
+//  Cómo van los empleados esta semana o la pasada, y botón para restablecer un bono
+//  (por ejemplo si el dueño no pudo abrir el negocio ese día).
+// ============================================================
+let bns = { semana: 0, datos: {}, estado: "", msg: "", hora: "" };   // semana: 0 = esta, -1 = la pasada
+let bnsZonas = { chips: [], botones: [] };
+
+function lunesIso(iso) {
+  const d = fechaDesdeIso(iso).getDay();
+  return sumarDiasIso(iso, d === 0 ? -6 : 1 - d);
+}
+
+function semanaBonosIso() {
+  const hoy = isoFecha(new Date());
+  return sumarDiasIso(lunesIso(hoy), 7 * bns.semana);
+}
+
+function irABonos() { pantalla = 22; cargarBonosSemana(); }
+
+async function cargarBonosSemana(extra) {
+  const sem = semanaBonosIso();
+  bns.estado = "cargando"; bns.msg = "";
+  try {
+    const j = await llamarMP(Object.assign({ accion: "bonos", semana: sem }, extra || {}));
+    if (j.ok) { bns.datos[sem] = j.bonos || []; bns.estado = "ok"; bns.hora = horaTexto(new Date()); bonos.datos = null; }
+    else {
+      if (j.error === "PIN") borrarPin();
+      bns.estado = "error";
+      bns.msg = j.error === "PIN" ? "PIN de registro incorrecto." : "El Sheet respondió con error (¿ya está la versión 34?)";
+    }
+  } catch (e) { bns.estado = "error"; bns.msg = "Sin conexión. Toca para reintentar."; }
+}
+
+function restablecer(b, tipo, deshacer) {
+  const que = tipo === "p" ? "puntualidad" : "cero merma";
+  const txt = deshacer ? "¿Quitar el perdón del bono de " + que + " de " + b.nombre + "?"
+                       : "¿Restablecer el bono de " + que + " de " + b.nombre + "? Lo que pasó hasta hoy en esta semana ya no le va a contar.";
+  if (!window.confirm(txt)) return;
+  cargarBonosSemana({ accion: "bono_reset", empleado: b.nombre, tipo: tipo, deshacer: !!deshacer });
+}
+
+function botonChico(b, etiqueta, relleno) {
+  noStroke();
+  if (relleno) fill(rojo); else { fill(blanco); stroke(rojo); strokeWeight(2); }
+  rect(b.x, b.y, b.w, b.h, b.h / 2);
+  noStroke();
+  fill(relleno ? blanco : rojo);
+  textAlign(CENTER, CENTER);
+  textStyle(BOLD);
+  textSize(20);
+  text(etiqueta, b.x + b.w / 2, b.y + b.h / 2 + 1);
+  textStyle(NORMAL);
+  textAlign(LEFT, CENTER);
+}
+
+function pantallaBonos() {
+  const sem = semanaBonosIso();
+  const fin = sumarDiasIso(sem, 6);
+  const corto = iso => { const d = fechaDesdeIso(iso); return d.getDate() + " " + ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"][d.getMonth()]; };
+  let sub = "Semana del " + corto(sem) + " al " + corto(fin), colSub = textoSecundario;
+  if (bns.estado === "cargando") sub = "Actualizando…";
+  else if (bns.estado === "error") { sub = bns.msg; colSub = rojo; }
+  encabezado("Bonos", sub, colSub);
+  bnsZonas = { chips: [], botones: [] };
+
+  // Esta semana / Semana pasada
+  [[0, "Esta semana"], [-1, "Semana pasada"]].forEach(([v, et], k) => {
+    const b = { x: 30 + k * 325, y: 160, w: 315, h: 70, val: v };
+    bnsZonas.chips.push(b);
+    const sel = bns.semana === v;
+    noStroke();
+    if (sel) fill(AZUL); else { fill(blanco); stroke(borde); strokeWeight(2); }
+    rect(b.x, b.y, b.w, b.h, 35);
+    noStroke();
+    fill(sel ? blanco : texto);
+    textAlign(CENTER, CENTER);
+    textSize(25);
+    text(et, b.x + b.w / 2, b.y + b.h / 2);
+  });
+  let y = 256;
+  textAlign(LEFT, CENTER);
+
+  const lista = bns.datos[sem];
+  if (!lista) {
+    tarjeta(30, y, 640, 140);
+    fill(textoSecundario);
+    textAlign(CENTER, CENTER);
+    textSize(24);
+    text(bns.estado === "error" ? "No se pudo cargar" : "Cargando…", 350, y + 70);
+    textAlign(LEFT, CENTER);
+    altoContenido = y + 180;
+    return;
+  }
+
+  let totalSemana = 0;
+  lista.forEach(b => {
+    totalSemana += b.total || 0;
+    const alto = 486;
+    tarjeta(30, y, 640, alto);
+    // Nombre y total
+    fill(texto);
+    textFont(FUENTE_TITULO);
+    textSize(40);
+    text(b.nombre, 60, y + 52);
+    const wN = textWidth(b.nombre);
+    textFont(FUENTE);
+    fill(textoSecundario);
+    textSize(21);
+    text(b.titular ? "Titular" : "Suplente", 60 + wN + 18, y + 56);
+    fill(b.total ? color('#2F7A4D') : textoSecundario);
+    textStyle(BOLD);
+    textSize(40);
+    textAlign(RIGHT, CENTER);
+    text("+$" + (b.total || 0), 640, y + 50);
+    textStyle(NORMAL);
+    fill(textoSecundario);
+    textSize(19);
+    text("de bonos", 640, y + 86);
+    textAlign(LEFT, CENTER);
+
+    // Semana (bolitas)
+    dibujarSemanaChecar(b, 60, y + 110, 580, false);
+
+    // Puntualidad
+    let ry = y + 258;
+    stroke(borde); strokeWeight(2); line(60, ry, 640, ry); noStroke();
+    ry += 44;
+    fill(b.puntualidad ? color('#2F7A4D') : rojo);
+    textStyle(BOLD);
+    textSize(25);
+    text((b.puntualidad ? "✓ " : "✕ ") + "Puntualidad  $" + b.bonoPuntualidad, 60, ry);
+    textStyle(NORMAL);
+    fill(textoSecundario);
+    textSize(20);
+    text(textoPuntualidad(b).replace(/^[✓✕–] Puntualidad · /, "").replace(/^– /, "") + (b.perdonP ? " · perdonado hasta el " + corto(b.perdonP) : ""), 60, ry + 34);
+    if (b.perdonP || !b.puntualidad) {
+      const bb = { x: 450, y: ry - 26, w: 190, h: 52, emp: b, tipo: "p", deshacer: !!b.perdonP };
+      if (b.aplica !== false || b.perdonP) { bnsZonas.botones.push(bb); botonChico(bb, b.perdonP ? "Deshacer" : "Restablecer", !b.perdonP); }
+    }
+
+    // Merma
+    ry += 92;
+    const piezas = (b.mermas || []).reduce((a, m) => a + m.n, 0);
+    fill(b.merma ? color('#2F7A4D') : rojo);
+    textStyle(BOLD);
+    textSize(25);
+    text((b.merma ? "✓ " : "✕ ") + "Cero merma  $" + b.bonoMerma, 60, ry);
+    textStyle(NORMAL);
+    fill(textoSecundario);
+    textSize(20);
+    text((b.aplica === false ? "No trabajó esta semana" : piezas ? piezas + (piezas === 1 ? " pieza" : " piezas") + " de merma: " +
+          b.mermas.map(m => corto(m.f)).join(", ") : "Sin merma") + (b.perdonM ? " · perdonado" : ""), 60, ry + 34);
+    if (b.perdonM || (!b.merma && b.aplica !== false)) {
+      const bb = { x: 450, y: ry - 26, w: 190, h: 52, emp: b, tipo: "m", deshacer: !!b.perdonM };
+      bnsZonas.botones.push(bb);
+      botonChico(bb, b.perdonM ? "Deshacer" : "Restablecer", !b.perdonM);
+    }
+    y += alto + 24;
+  });
+
+  // Total a pagar de bonos
+  tarjeta(30, y, 640, 100);
+  fill(texto);
+  textStyle(BOLD);
+  textSize(27);
+  text(bns.semana === 0 ? "Bonos de esta semana" : "Bonos a pagar", 60, y + 50);
+  fill(color('#2F7A4D'));
+  textAlign(RIGHT, CENTER);
+  textSize(36);
+  text("$" + totalSemana, 640, y + 50);
+  textStyle(NORMAL);
+  textAlign(LEFT, CENTER);
+  y += 124;
+
+  fill(textoSecundario);
+  textSize(20);
+  textAlign(LEFT, TOP);
+  textLeading(28);
+  text("Restablecer: lo que pasó hasta hoy en esa semana ya no cuenta (por ejemplo, si no pudiste abrir el negocio). " +
+       "Las faltas solo cuentan para el titular; la suplente gana bono solo si trabajó esa semana.", 40, y, 620);
+  textAlign(LEFT, CENTER);
+  altoContenido = y + 120;
+}
+
+function pressBonos(mx, my) {
+  if (botonAtras.isOver(mx, my)) { irAHerramientas(); return; }
+  if (enRect(mx, my, { x: 150, y: 105, w: 520, h: 46 })) { cargarBonosSemana(); return; }
+  for (const c of bnsZonas.chips) if (enRect(mx, my, c)) { bns.semana = c.val; cargarBonosSemana(); return; }
+  for (const b of bnsZonas.botones) if (enRect(mx, my, b)) { restablecer(b.emp, b.tipo, b.deshacer); return; }
 }
 
 // ============================================================
@@ -8732,6 +8940,7 @@ function handlePress(mxRaw, myRaw) {
   else if (pantalla === 19)   { pressPlan(mx, my); }
   else if (pantalla === 20)   { pressProdSemanal(mx, my); }
   else if (pantalla === 21)   { pressChecar(mx, my); }
+  else if (pantalla === 22)   { pressBonos(mx, my); }
   else                        { pressMerma(mx, my); }
 }
 

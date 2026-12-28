@@ -467,9 +467,10 @@ function aplicarOscuro() {
 function ponerTapa() {
   const tapa = document.getElementById("tapa");
   if (!tapa) return;
-  tapa.style.background = pantalla === 0 ? CARMIN : colorOscuro("forma", "#f5f6f4");
+  const verdeChecar = pantalla === 21 && typeof chk !== "undefined" && chk.paso === "ok";
+  tapa.style.background = verdeChecar ? VERDE_CHECAR : pantalla === 0 ? CARMIN : colorOscuro("forma", "#f5f6f4");
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", pantalla === 0 || !oscuro ? CARMIN : colorOscuro("forma", "#f5f6f4"));
+  if (meta) meta.setAttribute("content", verdeChecar ? VERDE_CHECAR : pantalla === 0 || !oscuro ? CARMIN : colorOscuro("forma", "#f5f6f4"));
 }
 
 function cambiarOscuro() {
@@ -654,7 +655,7 @@ let subtituloResumen = "Punto de Venta";
 let pagosCierre = { efectivo: 0, transferencia: 0, tarjeta: 0, sinDato: 0, total: 0 };
 
 // ---------- BOTONES ----------
-let botonHerr, botonPV, botonCierre, botonPlan, botonAtras;
+let botonHerr, botonChecar, botonPV, botonCierre, botonPlan, botonAtras;
 
 // Confirmaciones de doble toque (guardan el momento del primer toque)
 const SIN_CONFIRMAR = -1e9;
@@ -765,15 +766,19 @@ function setup() {
   rojo            = color(CARMIN);
   rojoHover       = color('#D11A49');
 
-  botonHerr = new BigButton(50, 214, 600, 180,
+  botonHerr = new BigButton(50, 214, 600, 164,
     "Herramientas", "Estadísticas, recetas, caja, producción…", color(CREMA), color('#FFFDF8'), color(CHOCOLATE));
-  botonPV = new BigButton(50, 414, 600, 180,
+  // Checar entrada: chocolate con letras vainilla (secundario, más chico)
+  botonChecar = new BigButton(50, 398, 600, 124,
+    "Checar", "Registra tu llegada a BON BON", color(CHOCOLATE), color('#5E3A2C'), color(VAINILLA));
+  botonChecar.crudo = true;
+  botonPV = new BigButton(50, 542, 600, 164,
     "Punto de Venta", "Registra cada orden del día", rojo, rojoHover);
-  botonCierre = new BigButton(50, 614, 600, 180,
+  botonCierre = new BigButton(50, 726, 600, 164,
     "Cierre", "Resumen del día y registro", color(CREMA), color('#FFFDF8'), color(CARMIN));
   botonCierre.crudo = true;        // crema con letras carmín también en modo oscuro
   // Secundario: un poco mas chico
-  botonPlan = new BigButton(50, 814, 600, 124,
+  botonPlan = new BigButton(50, 910, 600, 124,
     "Plan de pago", "Cómo ganas más cada día", color(VAINILLA), color('#F7EBD3'), color(CHOCOLATE));
   botonPlan.crudo = true;          // vainilla con letras chocolate también en modo oscuro
 
@@ -945,6 +950,7 @@ function draw() {
   else if (pantalla === 18) pantallaOrdenes();
   else if (pantalla === 19) pantallaPlan();
   else if (pantalla === 20) pantallaProdSemanal();
+  else if (pantalla === 21) pantallaChecar();
   else                     pantallaMerma();
 
   // Las ventanas de abajo se pegan al borde de lo que se ve
@@ -1007,6 +1013,10 @@ function pantallaInicio() {
 
   textAlign(LEFT, CENTER);
   botonHerr.display();
+  // En modo oscuro el chocolate se aclara un poco para que se distinga del fondo
+  botonChecar.base  = color(oscuro ? '#55301F' : CHOCOLATE);
+  botonChecar.hover = color(oscuro ? '#663A27' : '#5E3A2C');
+  botonChecar.display();
   botonPV.display();
   botonCierre.display();
   // Plan de pago: modo claro chocolate con letras vainilla; modo oscuro vainilla con letras chocolate
@@ -1016,7 +1026,7 @@ function pantallaInicio() {
   botonPlan.display();
   dibujarInterruptorOscuro();
 
-  altoContenido = 970;
+  altoContenido = 1066;
 }
 
 // ============================================================
@@ -3988,7 +3998,7 @@ const HERRAMIENTAS = [
 // Solo colores de la marca, siempre en pareja: carmín-crema y vainilla-chocolate (se alternan)
 const LETRA_HERR = { [CARMIN]: CREMA, [CREMA]: CARMIN, [VAINILLA]: CHOCOLATE, [CHOCOLATE]: VAINILLA };
 // Mi venta aparte ahora vive dentro de Venta del día (sigue pidiendo Face ID / PIN si se abre sola)
-const NOMBRES_HERR = { aparte: "Mi venta aparte" };
+const NOMBRES_HERR = { aparte: "Mi venta aparte", ubic: "guardar la ubicación" };
 // Herramientas que ahora viven dentro de otra (Inventario o Venta del día)
 const COLOR_CAJA = '#3A8F5C', COLOR_PROD = CACAO, COLOR_MERMA = CARAMELO;
 let herrZonas = [];
@@ -7447,6 +7457,7 @@ function entrarModo(modo) {
   else if (modo === "aparte")  irAAparte();
   else if (modo === "costos")  irACostos();
   else if (modo === "psem")    irAProdSemanal();
+  else if (modo === "ubic")    guardarUbicacionNegocio();
 }
 
 // Botones de dueño: primero Face ID (si esta activado), si no, el PIN
@@ -7698,7 +7709,7 @@ function terminarCalculo(origen) {
 //  Todo se calcula con PLAN_PAGO (plan-pago.js): nada escrito a mano.
 // ============================================================
 
-function irAPlan() { pantalla = 19; }
+function irAPlan() { pantalla = 19; if (leerPin()) cargarBonos(); }
 
 // Pesos sin centavos si es cantidad cerrada: 470 -> "470", 325.1 -> "325.10"
 function pesos(n) { return Math.abs(n - Math.round(n)) < 0.005 ? miles(n) : nf(n, 0, 2); }
@@ -8146,8 +8157,495 @@ function pantallaPlan() {
     y += alto + 24;
   }
 
+  y = dibujarBonosPlan(y);
+
   textAlign(LEFT, CENTER);
   altoContenido = y + 20;
+}
+
+// ============================================================
+// PANTALLA 21 - CHECAR ENTRADA (Inicio -> Checar)
+//  El empleado elige su nombre, la app pide la ubicacion y el script revisa que este en BON BON
+//  (la hora la pone Google). Puntual hasta las 19:05; un retardo por semana hasta las 19:30.
+//  La ubicacion del negocio la guarda el dueño desde aqui mismo (pide Face ID / PIN de dueño).
+// ============================================================
+
+const EMPLEADOS = ["Rafa", "Elo"];
+const VERDE_CHECAR = '#2F8A57';
+const DIAS_TRABAJO = [[1, "Ma"], [3, "Ju"], [4, "Vi"], [5, "Sá"], [6, "Do"]];   // días después del lunes
+let chk = { paso: "elegir", empleado: "", res: null, msg: "", ubic: "" };
+let chkZonas = { emp: [], ubic: null, otra: null, listo: null };
+
+function irAChecar() { pantalla = 21; ponerPasoChecar("elegir"); chk.msg = ""; chk.ubic = ""; }
+
+function ponerPasoChecar(paso) { chk.paso = paso; ponerTapa(); }
+
+// Pide la ubicacion al iPhone (promesa)
+function pedirUbicacion() {
+  return new Promise((ok, mal) => {
+    if (!navigator.geolocation) { mal({ code: -1 }); return; }
+    navigator.geolocation.getCurrentPosition(
+      pos => ok({ lat: pos.coords.latitude, lng: pos.coords.longitude, prec: pos.coords.accuracy }),
+      err => mal(err), { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+  });
+}
+
+function textoErrorUbicacion(e) {
+  if (e && e.code === 1) return "No diste permiso de ubicación. En el iPhone: Ajustes › Privacidad y seguridad › Localización (activada) › Sitios web de Safari › \u201cAl usar la app\u201d. Luego vuelve a intentar.";
+  if (e && e.code === 3) return "El GPS tardó mucho. Sal cerca de la puerta y vuelve a intentar.";
+  if (e && e.code === -1) return "Este celular no comparte su ubicación.";
+  return "No se pudo saber tu ubicación. Vuelve a intentar.";
+}
+
+async function checarEntrada(nombre) {
+  chk.empleado = nombre;
+  chk.msg = "";
+  ponerPasoChecar("ubicando");
+  let pos;
+  try { pos = await pedirUbicacion(); }
+  catch (e) { chk.msg = textoErrorUbicacion(e); ponerPasoChecar("error"); return; }
+  ponerPasoChecar("enviando");
+  try {
+    const j = await llamarMP({ accion: "checar", empleado: nombre, lat: pos.lat, lng: pos.lng, prec: pos.prec });
+    if (!j.ok) {
+      if (j.error === "PIN") borrarPin();
+      chk.msg = j.error === "PIN" ? "PIN de registro incorrecto. Vuelve a intentar." : "El Sheet respondió con error: " + (j.error || "");
+      ponerPasoChecar("error");
+      return;
+    }
+    if (j.error === "SIN_UBICACION") {
+      chk.msg = "Todavía no está guardada la ubicación de BON BON. Pídele al dueño que la guarde (abajo, en esta misma pantalla).";
+      ponerPasoChecar("error");
+      return;
+    }
+    chk.res = j;
+    if (j.semana) bonos.datos = null;          // que el Plan de pago se actualice
+    ponerPasoChecar(j.dentro ? "ok" : "fuera");
+  } catch (e) {
+    chk.msg = "Sin conexión. Revisa el internet y vuelve a intentar.";
+    ponerPasoChecar("error");
+  }
+}
+
+// Solo el dueño (entra con Face ID / PIN de dueño): guarda donde esta parado como la ubicacion del negocio
+async function guardarUbicacionNegocio() {
+  pantalla = 21;
+  ponerPasoChecar("elegir");
+  chk.ubic = "Buscando tu ubicación…";
+  let pos;
+  try { pos = await pedirUbicacion(); }
+  catch (e) { chk.ubic = textoErrorUbicacion(e); return; }
+  if (pos.prec > 80) {
+    chk.ubic = "El GPS no está preciso (±" + Math.round(pos.prec) + " m). Párate cerca de la puerta y vuelve a intentar.";
+    return;
+  }
+  chk.ubic = "Guardando…";
+  try {
+    const j = await llamarMP({ accion: "ubicacion", lat: pos.lat, lng: pos.lng, prec: pos.prec });
+    chk.ubic = j.ok ? "✓ Ubicación de BON BON guardada (±" + Math.round(pos.prec) + " m)"
+                    : (j.error === "PIN" ? "PIN de registro incorrecto." : "Error: " + (j.error || ""));
+    if (!j.ok && j.error === "PIN") borrarPin();
+  } catch (e) {
+    chk.ubic = "Sin conexión. Vuelve a intentar.";
+  }
+}
+
+// Mensaje del bono segun como va la semana
+function mensajeBono(sem, estado) {
+  if (!sem) return "";
+  if (estado === "Día extra") return "Hoy es tu día de descanso: se anota como día extra";
+  if (!sem.puntualidad) return "Perdiste el Bono de puntualidad de esta semana";
+  if (sem.retardos === 1) return "Sigues con el Bono de puntualidad · ya usaste tu retardo de la semana";
+  return "Al corriente con Bono de puntualidad";
+}
+
+// Bolitas de la semana: Ma Ju Vi Sá Do
+function dibujarSemanaChecar(sem, x, y, w, claro) {
+  const paso = w / DIAS_TRABAJO.length;
+  DIAS_TRABAJO.forEach(([off, et], k) => {
+    const f = sumarDiasIso(sem.desde, off);
+    const d = sem.dias[f];
+    const cx = x + paso * k + paso / 2;
+    noStroke();
+    let col = claro ? color(255, 255, 255, 60) : color('#E6E1D8');
+    let ic = "";
+    if (d && d.estado === "Puntual") { col = color(CREMA); ic = "✓"; }
+    else if (d && d.estado === "Retardo") { col = color('#F2C14E'); ic = "!"; }
+    else if (d && d.estado === "Tarde") { col = color(CARMIN); ic = "✕"; }
+    fill(col);
+    ellipse(cx, y + 30, 60, 60);
+    fill(d && d.estado === "Puntual" ? color(VERDE_CHECAR) : d ? color(255) : (claro ? color(255, 200) : color('#8A8F8A')));
+    textAlign(CENTER, CENTER);
+    textStyle(BOLD);
+    textSize(28);
+    text(ic, cx, y + 31);
+    textStyle(NORMAL);
+    fill(claro ? color(255, 230) : texto);
+    textSize(21);
+    text(et, cx, y + 84);
+    if (d) { textSize(17); fill(claro ? color(255, 190) : textoSecundario); text(d.h, cx, y + 108); }
+  });
+  textAlign(LEFT, CENTER);
+}
+
+function pantallaChecar() {
+  chkZonas = { emp: [], ubic: null, otra: null, listo: null };
+  if (chk.paso === "ok") { pantallaChecarOk(); return; }
+
+  encabezado("Checar entrada", chk.paso === "elegir" ? "¿Quién eres?" : chk.empleado);
+  let y = 180;
+
+  if (chk.paso === "elegir") {
+    const pares = [[CARMIN, CREMA], [VAINILLA, CHOCOLATE]];
+    EMPLEADOS.forEach((n, k) => {
+      const b = { x: 30, y: y, w: 640, h: 170, nombre: n };
+      chkZonas.emp.push(b);
+      const [bg, le] = pares[k % pares.length];
+      oscuroCrudo = true;
+      noStroke();
+      fill(0, 20);
+      rect(b.x, b.y + 6, b.w, b.h, 28);
+      fill(bg);
+      if (bg === VAINILLA && !oscuro) { stroke('#D9BE8C'); strokeWeight(3); }
+      rect(b.x, b.y, b.w, b.h, 28);
+      noStroke();
+      fill(le);
+      textAlign(LEFT, CENTER);
+      textFont(FUENTE_TITULO);
+      textSize(58);
+      text(n, b.x + 50, b.y + b.h / 2 - 4);
+      textFont(FUENTE);
+      const c = color(le); c.setAlpha(170); fill(c);
+      textAlign(RIGHT, CENTER);
+      textSize(40);
+      text("→", b.x + b.w - 44, b.y + b.h / 2);
+      oscuroCrudo = false;
+      y += 192;
+    });
+    fill(textoSecundario);
+    textAlign(CENTER, TOP);
+    textSize(22);
+    textLeading(30);
+    text("Toca tu nombre al llegar. Te va a pedir tu ubicación: tienes que estar en BON BON.", 70, y + 6, 560);
+
+    // Solo para el dueño
+    y += 130;
+    stroke(borde); strokeWeight(2); line(60, y, 640, y); noStroke();
+    const b = { x: 120, y: y + 26, w: 460, h: 70 };
+    chkZonas.ubic = b;
+    fill(blanco);
+    stroke(borde); strokeWeight(2);
+    rect(b.x, b.y, b.w, b.h, 35);
+    noStroke();
+    fill(texto);
+    textAlign(CENTER, CENTER);
+    textSize(22);
+    text("📍 Guardar ubicación del negocio (dueño)", b.x + b.w / 2, b.y + b.h / 2);
+    y = b.y + b.h + 20;
+    if (chk.ubic) {
+      fill(chk.ubic.startsWith("✓") ? color('#2F7A4D') : textoSecundario);
+      textAlign(CENTER, TOP);
+      textSize(22);
+      text(chk.ubic, 60, y, 580);
+      y += 80;
+    }
+    textAlign(LEFT, CENTER);
+    altoContenido = y + 40;
+    return;
+  }
+
+  // Buscando ubicacion / enviando / fuera / error
+  tarjeta(30, y, 640, 330);
+  textAlign(CENTER, CENTER);
+  if (chk.paso === "ubicando" || chk.paso === "enviando") {
+    const t = millis() / 300;
+    for (let k = 0; k < 3; k++) {
+      fill(red(rojo), green(rojo), blue(rojo), 90 + 165 * ((Math.sin(t - k) + 1) / 2));
+      ellipse(300 + k * 50, y + 120, 26, 26);
+    }
+    fill(texto);
+    textSize(30);
+    text(chk.paso === "ubicando" ? "Buscando tu ubicación…" : "Registrando tu entrada…", 350, y + 200);
+    fill(textoSecundario);
+    textSize(22);
+    text("Si el iPhone pregunta, toca \u201cPermitir\u201d", 350, y + 245);
+    altoContenido = y + 360;
+    textAlign(LEFT, CENTER);
+    return;
+  }
+  let titulo = "No se pudo checar", cuerpo = chk.msg;
+  if (chk.paso === "fuera") {
+    const d = chk.res && chk.res.distancia;
+    titulo = "No estás en BON BON";
+    cuerpo = "Estás a " + (d >= 1000 ? (d / 1000).toFixed(1) + " km" : d + " m") +
+             " del negocio. Cuando llegues, vuelve a intentar." +
+             (chk.res && chk.res.precision > 60 ? " (Si ya estás aquí, sal cerca de la puerta: el GPS está poco preciso.)" : "");
+  }
+  fill(rojo);
+  textSize(54);
+  text(chk.paso === "fuera" ? "📍" : "⚠️", 350, y + 66);
+  fill(texto);
+  textStyle(BOLD);
+  textSize(32);
+  text(titulo, 350, y + 130);
+  textStyle(NORMAL);
+  fill(textoSecundario);
+  textSize(22);
+  textAlign(CENTER, TOP);
+  textLeading(30);
+  text(cuerpo, 70, y + 168, 560);
+  y += 360;
+  const b = { x: 30, y: y, w: 640, h: 104 };
+  chkZonas.otra = b;
+  fill(rojo);
+  rect(b.x, b.y, b.w, b.h, 26);
+  fill(blanco);
+  textAlign(CENTER, CENTER);
+  textStyle(BOLD);
+  textSize(32);
+  text("VOLVER A INTENTAR", 350, b.y + b.h / 2);
+  textStyle(NORMAL);
+  textAlign(LEFT, CENTER);
+  altoContenido = b.y + b.h + 40;
+}
+
+// Pantalla verde: entrada confirmada
+function pantallaChecarOk() {
+  const r = chk.res || {};
+  const sem = r.semana;
+  oscuroCrudo = true;
+  noStroke();
+  fill(VERDE_CHECAR);
+  rect(0, -OFFSET_Y - 400, BASE_W, Math.max(finVisible(), 1200) + OFFSET_Y + 800);
+
+  // Palomita
+  fill(CREMA);
+  ellipse(350, 190, 170, 170);
+  stroke(VERDE_CHECAR); strokeWeight(16); noFill();
+  beginShape(); vertex(305, 192); vertex(338, 226); vertex(398, 160); endShape();
+  noStroke();
+
+  fill(CREMA);
+  textAlign(CENTER, CENTER);
+  textFont(FUENTE_TITULO);
+  textSize(50);
+  text(r.repetido ? "Ya habías checado" : "¡Entrada registrada!", 350, 330);
+  textFont(FUENTE);
+  textSize(34);
+  text(r.empleado + "  ·  " + r.hora, 350, 392);
+  fill(255, 215);
+  textSize(24);
+  text(r.repetido ? "Tu entrada de hoy ya estaba anotada" : estadoTexto(r.estado), 350, 438);
+
+  // Mensaje del bono
+  const msg = mensajeBono(sem, r.estado);
+  let y = 490;
+  if (msg) {
+    const perdio = sem && !sem.puntualidad && r.estado !== "Día extra";
+    fill(perdio ? color(CARMIN) : color(CREMA));
+    rect(40, y, 620, 104, 24);
+    fill(perdio ? color(CREMA) : color(VERDE_CHECAR));
+    textStyle(BOLD);
+    textSize(msg.length > 40 ? 24 : 28);
+    text(msg, 60, y + 4, 580, 100);
+    textStyle(NORMAL);
+    y += 134;
+  }
+
+  // La semana
+  if (sem) {
+    fill(255, 40);
+    rect(40, y, 620, 260, 24);
+    fill(CREMA);
+    textAlign(CENTER, CENTER);
+    textStyle(BOLD);
+    textSize(26);
+    text("Esta semana", 350, y + 40);
+    textStyle(NORMAL);
+    textSize(22);
+    fill(255, 220);
+    text(sem.puntuales + (sem.puntuales === 1 ? " día puntual" : " días puntuales") + " · " +
+         sem.retardos + (sem.retardos === 1 ? " retardo" : " retardos") + (sem.tardes ? " · " + sem.tardes + " tarde" : ""), 350, y + 76);
+    dibujarSemanaChecar(sem, 60, y + 104, 580, true);
+    y += 290;
+  }
+
+  const b = { x: 40, y: y, w: 620, h: 104 };
+  chkZonas.listo = b;
+  fill(CREMA);
+  rect(b.x, b.y, b.w, b.h, 26);
+  fill(VERDE_CHECAR);
+  textAlign(CENTER, CENTER);
+  textStyle(BOLD);
+  textSize(32);
+  text("LISTO", 350, b.y + b.h / 2);
+  textStyle(NORMAL);
+  textAlign(LEFT, CENTER);
+  oscuroCrudo = false;
+  altoContenido = b.y + b.h + 40;
+}
+
+function estadoTexto(e) {
+  if (e === "Puntual") return "Llegaste puntual 🎉";
+  if (e === "Retardo") return "Llegaste con retardo (después de las 7:05 pm)";
+  if (e === "Tarde") return "Llegaste después de las 7:30 pm";
+  if (e === "Día extra") return "Día extra";
+  return e || "";
+}
+
+function pressChecar(mx, my) {
+  if (chk.paso === "ok") {
+    if (chkZonas.listo && enRect(mx, my, chkZonas.listo)) irAInicio();
+    return;
+  }
+  if (botonAtras.isOver(mx, my)) {
+    if (chk.paso === "elegir") irAInicio(); else { ponerPasoChecar("elegir"); }
+    return;
+  }
+  if (chk.paso === "elegir") {
+    for (const b of chkZonas.emp) if (enRect(mx, my, b)) { checarEntrada(b.nombre); return; }
+    if (chkZonas.ubic && enRect(mx, my, chkZonas.ubic)) { entrarDueno("ubic"); return; }
+    return;
+  }
+  if ((chk.paso === "fuera" || chk.paso === "error") && chkZonas.otra && enRect(mx, my, chkZonas.otra)) {
+    checarEntrada(chk.empleado);
+  }
+}
+
+// ------------------------------------------------------------
+// BONOS SEMANALES (sección al final del Plan de pago)
+// ------------------------------------------------------------
+let bonos = { datos: null, estado: "", hora: "" };
+
+async function cargarBonos() {
+  if (bonos.estado === "cargando") return;
+  bonos.estado = "cargando";
+  try {
+    const j = await llamarMP({ accion: "bonos" });
+    if (j.ok) { bonos.datos = j.bonos || []; bonos.estado = "ok"; bonos.hora = horaTexto(new Date()); }
+    else { if (j.error === "PIN") borrarPin(); bonos.estado = "error"; }
+  } catch (e) { bonos.estado = "error"; }
+}
+
+// Texto partido en renglones que caben en w (con el textSize actual)
+function partirTexto(t, w) {
+  const palabras = String(t).split(" ");
+  const lineas = [];
+  let l = "";
+  for (const p of palabras) {
+    const prueba = l ? l + " " + p : p;
+    if (textWidth(prueba) > w && l) { lineas.push(l); l = p; } else l = prueba;
+  }
+  if (l) lineas.push(l);
+  return lineas;
+}
+
+// Tarjeta de un bono: monto grande + reglas con viñetas. Regresa la nueva y.
+function tarjetaBono(y, col, titulo, monto, reglas) {
+  textSize(23);
+  const renglones = reglas.map(r => partirTexto(r, 520));
+  const alto = 150 + renglones.reduce((a, r) => a + r.length * 32 + 14, 0) + 10;
+  tarjeta(30, y, 640, alto);
+  fill(col);
+  rect(30, y + 30, 10, alto - 60, 5);
+  tituloTarjeta(titulo, 65, y + 50);
+  fill(color('#2F7A4D'));
+  textStyle(BOLD);
+  textSize(40);
+  textAlign(RIGHT, CENTER);
+  text("+$" + monto, 640, y + 50);
+  textStyle(NORMAL);
+  fill(textoSecundario);
+  textSize(21);
+  text("cada semana", 640, y + 88);
+  let ry = y + 130;
+  textAlign(LEFT, CENTER);
+  renglones.forEach(ls => {
+    fill(col);
+    ellipse(76, ry + 16, 12, 12);
+    fill(texto);
+    textSize(23);
+    ls.forEach((l, k) => text(l, 96, ry + 16 + k * 32));
+    ry += ls.length * 32 + 14;
+  });
+  return y + alto + 24;
+}
+
+function dibujarBonosPlan(y) {
+  // Título de la sección
+  fill(texto);
+  textAlign(LEFT, CENTER);
+  textStyle(BOLD);
+  textSize(31);
+  text("Bonos semanales", 40, y + 30);
+  const anchoSec = textWidth("Bonos semanales");
+  textStyle(NORMAL);
+  stroke(borde); strokeWeight(2);
+  line(40 + anchoSec + 20, y + 32, 660, y + 32);
+  noStroke();
+  fill(textoSecundario);
+  textSize(22);
+  text("Se suman a tu pago de cada día. La semana va de lunes a domingo.", 40, y + 76);
+  y += 110;
+
+  y = tarjetaBono(y, color(CARMIN), "Bono de puntualidad", 120, [
+    "Al llegar a BON BON toca \u201cChecar\u201d en el inicio y elige tu nombre. Tienes que estar en el negocio (la app revisa tu ubicación).",
+    "Llegar hasta las 7:05 pm cuenta como puntual.",
+    "Tienes 1 retardo permitido a la semana, solo hasta las 7:30 pm.",
+    "Si llegas tarde 2 veces, o después de las 7:30 pm, pierdes el bono de esa semana.",
+    "Tus días: martes, jueves, viernes, sábado y domingo (lunes y miércoles descansas)."
+  ]);
+  y = tarjetaBono(y, color(CHOCOLATE), "Bono de cero merma", 50, [
+    "Si en toda la semana no se echa a perder ningún postre, ganas $50 extra.",
+    "La merma es lo que se tira (se cayó, se maltrató, se pasó). Las cortesías no cuentan.",
+    "La merma de los días que vende el dueño no cuenta.",
+    "Cuida el refri, la vitrina y guarda bien los postres para ganarlo."
+  ]);
+
+  // Como va esta semana
+  const lista = bonos.datos;
+  const altoEmp = 150;
+  const alto = 110 + (lista && lista.length ? lista.length * altoEmp : 70);
+  tarjeta(30, y, 640, alto);
+  tituloTarjeta("Esta semana", 60, y + 46);
+  fill(textoSecundario);
+  textSize(20);
+  textAlign(RIGHT, CENTER);
+  text(bonos.estado === "cargando" ? "Actualizando…" : bonos.hora ? "Actualizado " + bonos.hora : "", 640, y + 46);
+  let ey = y + 90;
+  textAlign(LEFT, CENTER);
+  if (!lista || !lista.length) {
+    fill(textoSecundario);
+    textSize(22);
+    text(bonos.estado === "error" ? "No se pudo cargar (revisa el internet)." :
+         bonos.estado === "cargando" ? "Cargando…" : "Aquí verás cómo va cada quien.", 60, ey + 30);
+  } else {
+    lista.forEach((b, k) => {
+      if (k) { stroke(borde); strokeWeight(2); line(60, ey, 640, ey); noStroke(); }
+      fill(texto);
+      textFont(FUENTE_TITULO);
+      textSize(32);
+      text(b.nombre, 60, ey + 40);
+      textFont(FUENTE);
+      const total = (b.puntualidad ? b.bonoPuntualidad : 0) + (b.merma ? b.bonoMerma : 0);
+      fill(total ? color('#2F7A4D') : textoSecundario);
+      textStyle(BOLD);
+      textSize(32);
+      textAlign(RIGHT, CENTER);
+      text("+$" + total, 640, ey + 40);
+      textStyle(NORMAL);
+      textAlign(LEFT, CENTER);
+      textSize(22);
+      fill(b.puntualidad ? color('#2F7A4D') : rojo);
+      text((b.puntualidad ? "✓" : "✕") + " Puntualidad · " + b.puntuales + " puntual" + (b.puntuales === 1 ? "" : "es") +
+           ", " + b.retardos + " retardo" + (b.retardos === 1 ? "" : "s") + (b.tardes ? ", " + b.tardes + " tarde" : ""), 60, ey + 88);
+      fill(b.merma ? color('#2F7A4D') : rojo);
+      const piezas = (b.mermas || []).reduce((a, m) => a + m.n, 0);
+      text((b.merma ? "✓ Cero merma" : "✕ Merma · " + piezas + (piezas === 1 ? " pieza" : " piezas")), 60, ey + 122);
+      ey += altoEmp;
+    });
+  }
+  return y + alto + 24;
 }
 
 // ============================================================
@@ -8185,6 +8683,7 @@ function handlePress(mxRaw, myRaw) {
 
     if (enRect(mx, my, { x: OSC_ZONA.x - 16, y: OSC_ZONA.y - 16, w: OSC_ZONA.w + 32, h: OSC_ZONA.h + 32 })) cambiarOscuro();
     else if (botonHerr.isOver(mx, my))       entrarDueno("herr");   // pide Face ID / PIN de dueño
+    else if (botonChecar.isOver(mx, my))     irAChecar();
     else if (botonPV.isOver(mx, my))         irAPV();
     else if (botonCierre.isOver(mx, my))     calcularDesdePV();
     else if (botonPlan.isOver(mx, my))       irAPlan();
@@ -8232,6 +8731,7 @@ function handlePress(mxRaw, myRaw) {
   else if (pantalla === 18)   { pressOrdenes(mx, my); }
   else if (pantalla === 19)   { pressPlan(mx, my); }
   else if (pantalla === 20)   { pressProdSemanal(mx, my); }
+  else if (pantalla === 21)   { pressChecar(mx, my); }
   else                        { pressMerma(mx, my); }
 }
 

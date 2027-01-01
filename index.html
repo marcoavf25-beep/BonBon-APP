@@ -1776,9 +1776,10 @@ async function sincronizar(interactivo) {
       const enviados = new Set(ops.map(op => op.tipo + "|" + op.id));
       pv.pendientes = pv.pendientes.filter(op => !enviados.has(op.tipo + "|" + op.id));
       pv.stock = j.stock || {};
+      if (j.aparteHoy) pv.aparteHoy = j.aparteHoy;        // venta aparte de hoy según el Sheet (todos los aparatos)
       // Lo que se ordeno mientras se enviaba todavia no lo resta el Sheet
       for (const op of pv.pendientes) {
-        if (op.tipo === "orden" || op.tipo === "aparte") moverStockLocal(op.piezas, -1);
+        if (op.tipo === "orden" || op.tipo === "aparte" || op.tipo === "merma") moverStockLocal(op.piezas, -1);
       }
       guardarPV();
       sync.estado = "ok";
@@ -4660,7 +4661,7 @@ async function guardarInventario() {
     const j = await llamarMP({ accion: "stock", cambios: lista });
     if (j.ok) {
       pv.stock = j.stock || {};
-      for (const op of pv.pendientes) if (op.tipo === "orden" || op.tipo === "merma") moverStockLocal(op.piezas, -1);
+      for (const op of pv.pendientes) if (op.tipo === "orden" || op.tipo === "merma" || op.tipo === "aparte") moverStockLocal(op.piezas, -1);
       guardarPV();
       inv.cambios = {};
       inv.estado = "listo";
@@ -5808,9 +5809,25 @@ function leerAparteLocal() {
   return a;
 }
 
-// Cuantas piezas de cada postre llevas hoy (sacadas − devueltas)
+// Cuantas piezas de cada postre llevas hoy (sacadas − devueltas).
+// Sale del Sheet (cuenta lo anotado en TODOS los aparatos) + lo de este aparato que todavía no
+// llega al Sheet. Si aún no hay respuesta del Sheet de hoy (sin internet), usa lo de este aparato.
 function llevasHoy() {
+  asegurarDia();
   const llevas = new Array(N).fill(0);
+  const srv = pv.aparteHoy;
+  if (srv && srv.fecha === pv.fecha) {
+    for (const nombre in srv.productos) {
+      const k = postres.findIndex(p => clave(p) === clave(nombre));
+      if (k >= 0) llevas[k] += Number(srv.productos[nombre]) || 0;
+    }
+    for (const op of pv.pendientes) {
+      if (op.tipo !== "aparte" || op.fecha !== pv.fecha) continue;
+      const k = postres.findIndex(p => clave(p) === clave(op.producto));
+      if (k >= 0) llevas[k] += Number(op.cantidad) || 0;
+    }
+    return llevas;
+  }
   for (const m of leerAparteLocal().movs) llevas[m.k] += m.n;
   return llevas;
 }
